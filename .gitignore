@@ -1,0 +1,21 @@
+# Downloaded applications and runtime data
+app/
+runtime/
+
+# Local models
+models/
+*.gguf
+*.bin
+*.safetensors
+
+# Dependencies and local configuration
+node_modules/
+.env
+.env.*
+!.env.example
+
+# Logs and operating-system files
+*.log
+Thumbs.db
+.DS_Store
+

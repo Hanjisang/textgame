@@ -1,0 +1,181 @@
+<button id="galgame-launcher" class="galgame-launcher" type="button" aria-haspopup="dialog" aria-controls="galgame-dialog">
+    <span class="galgame-launcher-mark" aria-hidden="true">G</span>
+    <span>GALGAME</span>
+</button>
+
+<div id="galgame-dialog" class="galgame-dialog" role="dialog" aria-modal="true" aria-labelledby="galgame-dialog-title" hidden>
+    <button class="galgame-dialog-scrim" type="button" data-action="close" aria-label="关闭 GALGAME"></button>
+    <section class="galgame-sheet" tabindex="-1">
+        <header class="galgame-header">
+            <div>
+                <p class="galgame-kicker">本地 AI 互动故事</p>
+                <h2 id="galgame-dialog-title">GALGAME</h2>
+            </div>
+            <div class="galgame-header-actions">
+                <span id="galgame-runtime-status" class="galgame-status" data-status="idle">
+                    <span aria-hidden="true"></span>
+                    <span class="galgame-status-text">尚未开始</span>
+                </span>
+                <button class="galgame-icon-button" type="button" data-action="close" aria-label="关闭">
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </div>
+        </header>
+
+        <nav class="galgame-tabs" aria-label="GALGAME 视图">
+            <button type="button" class="is-active" role="tab" aria-selected="true" data-tab="create">
+                <i class="fa-solid fa-pen-nib" aria-hidden="true"></i><span>创建故事</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="inspector">
+                <i class="fa-solid fa-book-open" aria-hidden="true"></i><span>故事信息</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="debugger">
+                <i class="fa-solid fa-code" aria-hidden="true"></i><span>开发者</span>
+            </button>
+        </nav>
+
+        <div class="galgame-body">
+            <section class="galgame-view is-active" data-view="create" role="tabpanel">
+                <form id="galgame-create-form" novalidate>
+                    <div class="galgame-field">
+                        <div class="galgame-label-row">
+                            <label for="galgame-setting">故事设定或大纲</label>
+                            <span id="galgame-setting-count">0</span>
+                        </div>
+                        <textarea id="galgame-setting" name="setting" rows="8" maxlength="12000" required placeholder="我是三国时期刘备军中的一名新兵。" aria-describedby="galgame-setting-error"></textarea>
+                        <p id="galgame-setting-error" class="galgame-field-error" role="alert" hidden></p>
+                    </div>
+
+                    <fieldset class="galgame-fieldset">
+                        <legend>发展模式</legend>
+                        <div class="galgame-segmented">
+                            <label><input type="radio" name="mode" value="free" checked><span>自由发展</span></label>
+                            <label><input type="radio" name="mode" value="outline"><span>按大纲</span></label>
+                            <label><input type="radio" name="mode" value="custom"><span>自定义</span></label>
+                        </div>
+                    </fieldset>
+
+                    <div class="galgame-field galgame-range-field">
+                        <div class="galgame-label-row">
+                            <label for="galgame-pacing">节奏</label>
+                            <output id="galgame-pacing-output" for="galgame-pacing">自然</output>
+                        </div>
+                        <input id="galgame-pacing" name="pacing" type="range" min="1" max="5" step="1" value="3">
+                        <div class="galgame-range-labels" aria-hidden="true"><span>极慢</span><span>自然</span><span>高密度</span></div>
+                    </div>
+
+                    <div class="galgame-switch-row">
+                        <div>
+                            <label for="galgame-assist">辅助行动建议</label>
+                            <p>每轮提供 2–3 个可选灵感</p>
+                        </div>
+                        <label class="galgame-switch">
+                            <input id="galgame-assist" name="assist" type="checkbox">
+                            <span aria-hidden="true"></span>
+                        </label>
+                    </div>
+
+                    <details class="galgame-advanced">
+                        <summary>高级设定 <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></summary>
+                        <div class="galgame-advanced-content">
+                            <div class="galgame-field">
+                                <label for="galgame-rules">故事要求</label>
+                                <textarea id="galgame-rules" name="rules" rows="4" placeholder="剧情现实一点&#10;不要频繁出现巧合"></textarea>
+                            </div>
+                            <div class="galgame-field">
+                                <label for="galgame-sampling">采样预设</label>
+                                <select id="galgame-sampling" name="sampling">
+                                    <option value="stable">稳定</option>
+                                    <option value="balanced" selected>平衡</option>
+                                    <option value="creative">创造</option>
+                                </select>
+                            </div>
+                        </div>
+                    </details>
+
+                    <div id="galgame-form-status" class="galgame-form-status" aria-live="polite"></div>
+                    <button id="galgame-start" class="galgame-primary" type="submit">
+                        <span class="galgame-button-content"><i class="fa-solid fa-play" aria-hidden="true"></i><span>开始故事</span></span>
+                        <span class="galgame-button-loading" hidden><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i><span>正在建立世界</span></span>
+                    </button>
+                </form>
+            </section>
+
+            <section class="galgame-view" data-view="inspector" role="tabpanel" hidden>
+                <div id="galgame-inspector-empty" class="galgame-empty">
+                    <i class="fa-regular fa-compass" aria-hidden="true"></i>
+                    <h3>还没有故事</h3>
+                    <p>创建故事后，已确定事实和当前状态会出现在这里。</p>
+                </div>
+                <div id="galgame-inspector-content" hidden>
+                    <section class="galgame-inspector-section">
+                        <h3>当前状态</h3>
+                        <dl class="galgame-runtime-grid">
+                            <div><dt>时间</dt><dd data-runtime="time">未确定</dd></div>
+                            <div><dt>地点</dt><dd data-runtime="location">未确定</dd></div>
+                            <div class="galgame-runtime-wide"><dt>在场人物</dt><dd data-runtime="presentCharacters">暂无</dd></div>
+                        </dl>
+                    </section>
+                    <section class="galgame-inspector-section">
+                        <div class="galgame-section-title">
+                            <h3>已确定事实</h3>
+                            <button class="galgame-text-button" type="button" data-action="edit-bible"><i class="fa-solid fa-pen" aria-hidden="true"></i><span>编辑</span></button>
+                        </div>
+                        <pre id="galgame-facts"></pre>
+                    </section>
+                    <section class="galgame-inspector-section">
+                        <h3>故事摘要</h3>
+                        <p id="galgame-summary">暂无摘要</p>
+                    </section>
+                    <section class="galgame-inspector-section">
+                        <h3>未解决事件</h3>
+                        <ul id="galgame-open-threads" class="galgame-list"></ul>
+                    </section>
+                </div>
+            </section>
+
+            <section class="galgame-view" data-view="debugger" role="tabpanel" hidden>
+                <div class="galgame-switch-row">
+                    <div>
+                        <label for="galgame-developer-mode">开发者模式</label>
+                        <p>显示本轮上下文组装结果</p>
+                    </div>
+                    <label class="galgame-switch">
+                        <input id="galgame-developer-mode" type="checkbox">
+                        <span aria-hidden="true"></span>
+                    </label>
+                </div>
+                <div id="galgame-debug-disabled" class="galgame-empty galgame-empty-compact">
+                    <i class="fa-solid fa-code" aria-hidden="true"></i>
+                    <p>开发者模式已关闭</p>
+                </div>
+                <div id="galgame-debug-content" hidden>
+                    <div class="galgame-section-title">
+                        <h3>本轮 Prompt</h3>
+                        <button class="galgame-text-button" type="button" data-action="copy-debug"><i class="fa-regular fa-copy" aria-hidden="true"></i><span>复制</span></button>
+                    </div>
+                    <pre id="galgame-debug-output">尚未生成上下文</pre>
+                </div>
+            </section>
+        </div>
+    </section>
+</div>
+
+<div id="galgame-bible-dialog" class="galgame-dialog galgame-bible-dialog" role="dialog" aria-modal="true" aria-labelledby="galgame-bible-title" hidden>
+    <button class="galgame-dialog-scrim" type="button" data-action="close-bible" aria-label="关闭 Story Bible 编辑器"></button>
+    <section class="galgame-sheet" tabindex="-1">
+        <header class="galgame-header">
+            <div><p class="galgame-kicker">高级编辑</p><h2 id="galgame-bible-title">Story Bible</h2></div>
+            <button class="galgame-icon-button" type="button" data-action="close-bible" aria-label="关闭"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </header>
+        <div class="galgame-body">
+            <label for="galgame-bible-editor">FACTS 与 POSSIBILITIES</label>
+            <textarea id="galgame-bible-editor" class="galgame-code-editor" spellcheck="false"></textarea>
+            <p id="galgame-bible-error" class="galgame-field-error" role="alert" hidden></p>
+            <div class="galgame-dialog-actions">
+                <button class="galgame-secondary" type="button" data-action="close-bible">取消</button>
+                <button class="galgame-primary galgame-primary-inline" type="button" data-action="save-bible"><i class="fa-solid fa-check" aria-hidden="true"></i><span>保存</span></button>
+            </div>
+        </div>
+    </section>
+</div>

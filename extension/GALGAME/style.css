@@ -1,0 +1,277 @@
+:root {
+    --gal-bg: #171717;
+    --gal-surface: #202020;
+    --gal-surface-raised: #292929;
+    --gal-text: #f4f1ec;
+    --gal-text-muted: #b8b3ac;
+    --gal-border: #41403d;
+    --gal-primary: #a63f46;
+    --gal-primary-hover: #bd4d54;
+    --gal-primary-text: #ffffff;
+    --gal-success: #58b7a2;
+    --gal-error: #f28b82;
+    --gal-focus: #e2b66b;
+    --gal-shadow: 0 20px 60px rgb(0 0 0 / 45%);
+    --gal-radius: 6px;
+    --gal-fast: 160ms;
+}
+
+.galgame-launcher {
+    position: fixed;
+    z-index: 40;
+    left: max(12px, env(safe-area-inset-left));
+    top: 50%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 12px 6px 6px;
+    border: 1px solid color-mix(in srgb, var(--gal-border) 80%, transparent);
+    border-radius: var(--gal-radius);
+    background: color-mix(in srgb, var(--gal-bg) 94%, transparent);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+    color: var(--gal-text);
+    font: 600 12px/1.2 system-ui, sans-serif;
+    letter-spacing: 0;
+    cursor: pointer;
+    touch-action: manipulation;
+    transform: translateY(-50%);
+    transition: background var(--gal-fast) ease-out, border-color var(--gal-fast) ease-out;
+}
+
+.galgame-launcher:hover { background: var(--gal-surface-raised); border-color: #68645f; }
+.galgame-launcher:active { background: var(--gal-surface); }
+.galgame-launcher-mark {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: var(--gal-primary);
+    color: #fff;
+    font-size: 16px;
+}
+
+.galgame-dialog[hidden], .galgame-view[hidden], [hidden] { display: none !important; }
+.galgame-dialog {
+    position: fixed;
+    z-index: 100000;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    color: var(--gal-text);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0;
+}
+
+.galgame-dialog-scrim {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: rgb(0 0 0 / 62%);
+    cursor: default;
+}
+
+.galgame-sheet {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: min(720px, 100%);
+    max-height: min(900px, 92dvh);
+    overflow: hidden;
+    border: 1px solid var(--gal-border);
+    border-radius: 8px;
+    background: var(--gal-bg);
+    box-shadow: var(--gal-shadow);
+    animation: galgame-sheet-in 220ms cubic-bezier(.16, 1, .3, 1);
+}
+
+.galgame-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 76px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--gal-border);
+}
+
+.galgame-header h2 { margin: 2px 0 0; color: var(--gal-text); font-size: 22px; line-height: 1.2; letter-spacing: 0; }
+.galgame-kicker { margin: 0; color: var(--gal-text-muted); font-size: 12px; line-height: 1.4; letter-spacing: 0; }
+.galgame-header-actions { display: flex; align-items: center; gap: 8px; }
+.galgame-icon-button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--gal-text-muted);
+    cursor: pointer;
+    transition: color var(--gal-fast) ease-out, background var(--gal-fast) ease-out;
+}
+.galgame-icon-button:hover { color: var(--gal-text); background: var(--gal-surface-raised); }
+
+.galgame-status { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; color: var(--gal-text-muted); font-size: 12px; }
+.galgame-status > span:first-child { width: 8px; height: 8px; border-radius: 50%; background: #77736d; }
+.galgame-status[data-status="active"] > span:first-child { background: var(--gal-success); box-shadow: 0 0 0 3px rgb(88 183 162 / 16%); }
+.galgame-status[data-status="busy"] > span:first-child { background: var(--gal-focus); animation: galgame-pulse 1.2s ease-in-out infinite; }
+.galgame-status[data-status="error"] > span:first-child,
+.galgame-status[data-status="paused"] > span:first-child { background: var(--gal-error); }
+
+.galgame-tabs { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0 12px; border-bottom: 1px solid var(--gal-border); }
+.galgame-tabs button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    border: 0;
+    background: transparent;
+    color: var(--gal-text-muted);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.galgame-tabs button::after { content: ""; position: absolute; right: 12px; bottom: -1px; left: 12px; height: 2px; background: transparent; }
+.galgame-tabs button:hover { color: var(--gal-text); }
+.galgame-tabs button.is-active { color: var(--gal-text); }
+.galgame-tabs button.is-active::after { background: var(--gal-primary-hover); }
+
+.galgame-body { min-height: 0; padding: 22px 24px 24px; overflow-y: auto; overscroll-behavior: contain; }
+.galgame-view { max-width: 640px; margin: 0 auto; }
+.galgame-field { margin-bottom: 20px; }
+.galgame-field label, .galgame-fieldset legend, .galgame-body > label { display: block; margin-bottom: 8px; color: var(--gal-text); font-size: 14px; font-weight: 600; }
+.galgame-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.galgame-label-row > span, .galgame-label-row output { color: var(--gal-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.galgame-field textarea, .galgame-field select, .galgame-code-editor {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid var(--gal-border);
+    border-radius: var(--gal-radius);
+    background: var(--gal-surface);
+    color: var(--gal-text);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.55;
+    resize: vertical;
+    transition: border-color var(--gal-fast) ease-out, background var(--gal-fast) ease-out;
+}
+.galgame-field textarea, .galgame-code-editor { min-height: 112px; padding: 12px 14px; }
+.galgame-field select { min-height: 44px; padding: 8px 36px 8px 12px; }
+.galgame-field textarea:hover, .galgame-field select:hover, .galgame-code-editor:hover { border-color: #68645f; }
+.galgame-field textarea::placeholder { color: #85817b; }
+.galgame-field-error { margin: 7px 0 0; color: var(--gal-error); font-size: 13px; line-height: 1.5; }
+
+.galgame-fieldset { min-width: 0; margin: 0 0 20px; padding: 0; border: 0; }
+.galgame-segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--gal-border); border-radius: var(--gal-radius); background: var(--gal-surface); }
+.galgame-segmented label { position: relative; cursor: pointer; }
+.galgame-segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.galgame-segmented span { display: grid; place-items: center; min-height: 40px; padding: 0 10px; border-radius: 4px; color: var(--gal-text-muted); font-size: 14px; text-align: center; transition: background var(--gal-fast) ease-out, color var(--gal-fast) ease-out; }
+.galgame-segmented label:hover span { color: var(--gal-text); }
+.galgame-segmented input:checked + span { background: #3a3434; color: var(--gal-text); box-shadow: inset 0 0 0 1px #655154; }
+
+.galgame-range-field input[type="range"] { width: 100%; height: 32px; margin: 0; accent-color: var(--gal-primary-hover); cursor: pointer; }
+.galgame-range-labels { display: flex; justify-content: space-between; color: var(--gal-text-muted); font-size: 12px; }
+.galgame-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 64px; margin-bottom: 16px; padding: 8px 0; border-top: 1px solid var(--gal-border); border-bottom: 1px solid var(--gal-border); }
+.galgame-switch-row label { display: block; color: var(--gal-text); font-size: 14px; font-weight: 600; }
+.galgame-switch-row p { margin: 3px 0 0; color: var(--gal-text-muted); font-size: 12px; line-height: 1.45; }
+.galgame-switch { position: relative; flex: 0 0 auto; width: 48px; height: 44px; cursor: pointer; }
+.galgame-switch input { position: absolute; opacity: 0; }
+.galgame-switch span { position: absolute; top: 10px; left: 2px; width: 44px; height: 24px; border-radius: 12px; background: #4d4b47; transition: background var(--gal-fast) ease-out; }
+.galgame-switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #e6e1d9; transition: transform var(--gal-fast) ease-out; }
+.galgame-switch input:checked + span { background: var(--gal-primary); }
+.galgame-switch input:checked + span::after { transform: translateX(20px); }
+
+.galgame-advanced { margin-bottom: 20px; border-bottom: 1px solid var(--gal-border); }
+.galgame-advanced summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; color: var(--gal-text-muted); font-size: 14px; cursor: pointer; list-style: none; }
+.galgame-advanced summary::-webkit-details-marker { display: none; }
+.galgame-advanced summary i { transition: transform var(--gal-fast) ease-out; }
+.galgame-advanced[open] summary i { transform: rotate(180deg); }
+.galgame-advanced-content { padding: 12px 0 4px; }
+
+.galgame-primary, .galgame-secondary, .galgame-text-button {
+    border-radius: var(--gal-radius);
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background var(--gal-fast) ease-out, color var(--gal-fast) ease-out, border-color var(--gal-fast) ease-out, opacity var(--gal-fast) ease-out;
+}
+.galgame-primary { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 10px 18px; border: 1px solid var(--gal-primary); background: var(--gal-primary); color: var(--gal-primary-text); font-weight: 650; }
+.galgame-primary:hover { border-color: var(--gal-primary-hover); background: var(--gal-primary-hover); }
+.galgame-primary:disabled { cursor: not-allowed; opacity: .46; }
+.galgame-primary-inline { width: auto; min-width: 112px; }
+.galgame-button-content, .galgame-button-loading, .galgame-primary-inline { align-items: center; justify-content: center; gap: 9px; }
+.galgame-button-content, .galgame-button-loading { display: flex; }
+.galgame-secondary { min-height: 44px; padding: 8px 16px; border: 1px solid var(--gal-border); background: transparent; color: var(--gal-text); }
+.galgame-secondary:hover { background: var(--gal-surface-raised); }
+.galgame-text-button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 6px 10px; border: 0; background: transparent; color: var(--gal-text-muted); }
+.galgame-text-button:hover { background: var(--gal-surface-raised); color: var(--gal-text); }
+.galgame-form-status { min-height: 22px; margin: 0 0 8px; color: var(--gal-text-muted); font-size: 13px; line-height: 1.45; }
+.galgame-form-status.is-error { color: var(--gal-error); }
+
+.galgame-empty { display: grid; place-items: center; min-height: 300px; padding: 32px; color: var(--gal-text-muted); text-align: center; }
+.galgame-empty i { margin-bottom: 14px; font-size: 28px; color: #85817b; }
+.galgame-empty h3 { margin: 0 0 6px; color: var(--gal-text); font-size: 17px; letter-spacing: 0; }
+.galgame-empty p { max-width: 420px; margin: 0; font-size: 14px; line-height: 1.6; }
+.galgame-empty-compact { min-height: 220px; }
+.galgame-inspector-section { padding: 0 0 20px; margin: 0 0 20px; border-bottom: 1px solid var(--gal-border); }
+.galgame-inspector-section:last-child { margin-bottom: 0; border-bottom: 0; }
+.galgame-inspector-section h3, .galgame-section-title h3 { margin: 0 0 12px; color: var(--gal-text); font-size: 15px; letter-spacing: 0; }
+.galgame-section-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.galgame-section-title h3 { margin-bottom: 0; }
+.galgame-runtime-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.galgame-runtime-grid > div { padding: 12px; border-left: 2px solid var(--gal-border); background: var(--gal-surface); }
+.galgame-runtime-grid .galgame-runtime-wide { grid-column: 1 / -1; }
+.galgame-runtime-grid dt { color: var(--gal-text-muted); font-size: 12px; }
+.galgame-runtime-grid dd { margin: 5px 0 0; color: var(--gal-text); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.galgame-inspector-section pre, #galgame-debug-output { max-height: 360px; margin: 12px 0 0; padding: 14px; overflow: auto; border: 1px solid var(--gal-border); border-radius: var(--gal-radius); background: #131313; color: #d7d2ca; font: 12px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.galgame-inspector-section > p { color: var(--gal-text-muted); font-size: 14px; line-height: 1.65; white-space: pre-wrap; }
+.galgame-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.galgame-list li { position: relative; padding-left: 16px; color: var(--gal-text-muted); font-size: 14px; line-height: 1.55; }
+.galgame-list li::before { content: ""; position: absolute; top: .7em; left: 0; width: 6px; height: 6px; border: 1px solid var(--gal-focus); border-radius: 50%; }
+.galgame-bible-dialog .galgame-sheet { width: min(820px, 100%); }
+.galgame-code-editor { min-height: min(520px, 55dvh); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; }
+.galgame-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+
+.galgame-suggestions { display: flex; gap: 8px; width: 100%; max-width: var(--sheldWidth, 100%); margin: 0 auto 8px; overflow-x: auto; scrollbar-width: thin; }
+.galgame-suggestions button { flex: 0 0 auto; min-height: 40px; max-width: min(360px, 78vw); padding: 8px 12px; overflow: hidden; border: 1px solid var(--gal-border); border-radius: 4px; background: color-mix(in srgb, var(--gal-surface) 92%, transparent); color: var(--gal-text); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.galgame-suggestions button:hover { border-color: #68645f; background: var(--gal-surface-raised); }
+
+.galgame-dialog :is(button, input, textarea, select, summary):focus-visible,
+.galgame-launcher:focus-visible,
+.galgame-suggestions button:focus-visible { outline: 3px solid var(--gal-focus); outline-offset: 2px; }
+
+@keyframes galgame-sheet-in { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes galgame-pulse { 50% { opacity: .42; } }
+
+@media (max-width: 600px) {
+    .galgame-launcher { top: calc(100dvh - 120px); bottom: auto; left: max(8px, env(safe-area-inset-left)); transform: none; }
+    .galgame-dialog { align-items: end; padding: 0; }
+    .galgame-sheet { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top)); border-right: 0; border-bottom: 0; border-left: 0; border-radius: 8px 8px 0 0; }
+    .galgame-header { min-height: 68px; padding: 12px 16px; }
+    .galgame-status-text { display: none; }
+    .galgame-tabs { padding: 0 4px; }
+    .galgame-tabs button { gap: 6px; font-size: 12px; }
+    .galgame-body { padding: 18px 16px max(24px, env(safe-area-inset-bottom)); }
+    .galgame-segmented { grid-template-columns: 1fr; }
+    .galgame-segmented span { min-height: 44px; }
+    .galgame-runtime-grid { grid-template-columns: 1fr; }
+    .galgame-runtime-grid .galgame-runtime-wide { grid-column: auto; }
+    .galgame-dialog-actions > * { flex: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .galgame-sheet { animation: none; }
+    .galgame-dialog *, .galgame-launcher, .galgame-suggestions button { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
