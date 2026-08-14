@@ -1,11 +1,12 @@
 {
   "name": "galgame-v2",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node --check extension/GALGAME/index.js && node --check extension/GALGAME/lib/story-state.js && node --check extension/GALGAME/lib/prompt-loader.js"
+    "check": "node --check extension/GALGAME/index.js && node --check extension/GALGAME/lib/story-state.js && node --check extension/GALGAME/lib/style-manager.js && node --check extension/GALGAME/lib/prompt-loader.js && node --check scripts/run-style-e2e.mjs",
+    "test:style-e2e": "node scripts/run-style-e2e.mjs"
   },
   "engines": {
     "node": ">=20"

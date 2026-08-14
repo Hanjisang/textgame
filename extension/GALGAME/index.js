@@ -30,6 +30,11 @@ import {
     shouldSummarize,
 } from './lib/story-state.js';
 import { loadAllPrompts } from './lib/prompt-loader.js';
+import {
+    DEFAULT_STYLE_PROFILE,
+    analyzeStyleTendencies,
+    normalizeStyleProfile,
+} from './lib/style-manager.js';
 
 const PROMPT_KEY = 'GALGAME_V2_DIRECTOR';
 const SUMMARY_INTERVAL = 12;
@@ -40,6 +45,7 @@ let runtimeBusy = false;
 let developerMode = false;
 let debugSnapshot = '';
 let lastFocusedElement = null;
+let draftStyleProfile = normalizeStyleProfile(DEFAULT_STYLE_PROFILE);
 
 function currentState() {
     return normalizeState(getContext().chatMetadata?.[METADATA_KEY]);
@@ -120,6 +126,12 @@ async function startStory(event) {
             samplingPreset: data.get('sampling'),
             assistSuggestions: data.get('assist') === 'on',
             userStoryRules: data.get('rules'),
+            style: {
+                enabled: true,
+                preset: data.get('style') === 'custom' ? 'custom' : 'immersive-interactive',
+                profile: draftStyleProfile,
+                referenceSource: data.get('styleReference'),
+            },
         });
         applySamplingPreset(state.samplingPreset);
         state.status = 'interpreting';
@@ -250,6 +262,7 @@ async function updateRuntimeFromMessage(messageId, isOpening = false) {
         });
         state = currentState();
         state.runtime = mergeRuntime(state.runtime, parseModelJson(rawUpdate));
+        state.recentStyleMemory = analyzeStyleTendencies(context.chat, 6);
         state.lastRuntimeMessageId = messageId;
         state.round += 1;
         state.paused = false;
@@ -334,6 +347,8 @@ async function mountUi() {
     document.querySelector('#galgame-create-form').addEventListener('submit', startStory);
     document.querySelector('#galgame-setting').addEventListener('input', onSettingInput);
     document.querySelector('#galgame-pacing').addEventListener('input', onPacingInput);
+    document.querySelector('#galgame-style').addEventListener('change', onStylePresetChange);
+    document.querySelector('[data-action="analyze-style"]').addEventListener('click', analyzeStyleReference);
     document.querySelectorAll('.galgame-tabs [data-tab]').forEach(button => button.addEventListener('click', () => selectTab(button.dataset.tab)));
     document.querySelector('[data-action="edit-bible"]').addEventListener('click', openBibleEditor);
     document.querySelector('[data-action="save-bible"]').addEventListener('click', saveBibleEditor);
@@ -344,6 +359,7 @@ async function mountUi() {
     });
     document.addEventListener('keydown', onGlobalKeydown);
     refreshUi(currentState());
+    renderStyleProfilePreview();
 }
 
 function openDialog(id) {
@@ -395,6 +411,70 @@ function onSettingInput(event) {
 
 function onPacingInput(event) {
     document.querySelector('#galgame-pacing-output').textContent = PACING_LABELS[event.currentTarget.value];
+}
+
+function onStylePresetChange(event) {
+    if (event.currentTarget.value === 'immersive-interactive') {
+        draftStyleProfile = normalizeStyleProfile(DEFAULT_STYLE_PROFILE);
+        setStyleAnalysisStatus('');
+    } else {
+        draftStyleProfile = { ...draftStyleProfile, name: '自定义' };
+    }
+    renderStyleProfilePreview();
+}
+
+async function analyzeStyleReference() {
+    const input = document.querySelector('#galgame-style-reference');
+    const reference = input.value.trim();
+    if (!reference) {
+        setStyleAnalysisStatus('请先粘贴参考文本。', true);
+        input.focus();
+        return;
+    }
+
+    const button = document.querySelector('[data-action="analyze-style"]');
+    const previousTemperature = kai_settings.temp;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.querySelector('.galgame-button-content').hidden = true;
+    button.querySelector('.galgame-button-loading').hidden = false;
+    setStyleAnalysisStatus('正在分析抽象写作特征…');
+    try {
+        assertModelAvailable();
+        kai_settings.temp = 0.3;
+        const raw = await generateRaw({
+            prompt: `${reference}\n\n/no_think`,
+            systemPrompt: prompts['style-analyzer'],
+            responseLength: 420,
+            trimNames: false,
+            prefill: JSON_PREFILL,
+        });
+        draftStyleProfile = normalizeStyleProfile({ ...parseModelJson(raw), name: '自定义' });
+        document.querySelector('#galgame-style').value = 'custom';
+        renderStyleProfilePreview();
+        setStyleAnalysisStatus('分析完成，已使用自定义文风。');
+    } catch (errorObject) {
+        console.error('[GALGAME] 文风分析失败', errorObject);
+        setStyleAnalysisStatus(`分析失败：${errorObject.message}`, true);
+    } finally {
+        kai_settings.temp = previousTemperature;
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        button.querySelector('.galgame-button-content').hidden = false;
+        button.querySelector('.galgame-button-loading').hidden = true;
+    }
+}
+
+function renderStyleProfilePreview() {
+    const preview = document.querySelector('#galgame-style-profile-preview');
+    if (preview) preview.textContent = JSON.stringify(draftStyleProfile, null, 2);
+}
+
+function setStyleAnalysisStatus(message, isError = false) {
+    const status = document.querySelector('#galgame-style-analysis-status');
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle('is-error', isError);
 }
 
 function setStartBusy(isBusy, message = '') {
@@ -539,12 +619,16 @@ function renderSuggestions(suggestions, visible) {
 
 function buildDebugSnapshot(prompt, state, chat) {
     return [
-        '本轮 SYSTEM PROMPT',
+        'STYLE PROFILE',
+        JSON.stringify(state.style, null, 2),
+        '\nRECENT STYLE MEMORY',
+        JSON.stringify(state.recentStyleMemory, null, 2),
+        '\nSAMPLING PARAMS',
+        JSON.stringify(SAMPLING_PRESETS[state.samplingPreset], null, 2),
+        '\n本轮 SYSTEM PROMPT',
         prompt,
         '\nRECENT CHAT (SillyTavern)',
         formatRecentHistory(chat, 24) || 'null',
-        '\nSAMPLING PARAMS',
-        JSON.stringify(SAMPLING_PRESETS[state.samplingPreset], null, 2),
     ].join('\n');
 }
 
@@ -603,7 +687,7 @@ async function init() {
         eventSource.on(event_types.MESSAGE_EDITED, injectDirectorContext);
         injectDirectorContext();
         await autoConnectLocalRuntime();
-        console.info('[GALGAME] V2 extension loaded');
+        console.info('[GALGAME] V2.1 extension loaded');
     } catch (errorObject) {
         console.error('[GALGAME] 扩展启动失败', errorObject);
         if (window.toastr) toastr.error(errorObject.message, 'GALGAME');

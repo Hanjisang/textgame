@@ -1,0 +1,15 @@
+{
+  "name": "沉浸互动",
+  "perspective": "第二人称沉浸式",
+  "paragraphLength": "short",
+  "dialogueDensity": "medium-high",
+  "actionDensity": "high",
+  "sensoryDetail": "medium-high",
+  "psychologicalExplanation": "low",
+  "narratorCommentary": "low",
+  "metaphorDensity": "low",
+  "sceneContinuity": "very-high",
+  "interactionFocus": "very-high",
+  "pacingAdaptation": true,
+  "repetitionTolerance": "low"
+}

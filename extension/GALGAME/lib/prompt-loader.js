@@ -12,7 +12,7 @@ export async function loadPrompt(name) {
 }
 
 export async function loadAllPrompts() {
-    const names = ['interpreter', 'director', 'runtime-update', 'summary'];
+    const names = ['interpreter', 'director', 'runtime-update', 'summary', 'style-analyzer'];
     const values = await Promise.all(names.map(loadPrompt));
     return Object.fromEntries(names.map((name, index) => [name, values[index]]));
 }

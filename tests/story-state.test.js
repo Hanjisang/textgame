@@ -145,7 +145,7 @@ test('director commands become high-priority runtime rules and may adjust pacing
 test('director context has the required ordered sections and sampling parameters', () => {
     const state = createStoryState({ originalSetting: '测试', samplingPreset: 'creative' });
     const prompt = buildDirectorContext('DIRECTOR', state, 'RECENT', 'RECALL');
-    const headings = ['DIRECTOR', 'USER ORIGINAL SETTING', 'STORY FACTS', 'STORY RULES', 'RUNTIME', 'SUMMARY', 'RECALLED MEMORY', 'RECENT HISTORY', 'SAMPLING PARAMS'];
+    const headings = ['DIRECTOR', 'USER ORIGINAL SETTING', 'STORY FACTS', 'STORY RULES', 'STYLE PROFILE', 'RECENT STYLE MEMORY', 'RUNTIME', 'SUMMARY', 'RECALLED MEMORY', 'RECENT HISTORY', 'SAMPLING PARAMS'];
     let cursor = -1;
     for (const heading of headings) {
         const next = prompt.indexOf(heading);
@@ -163,7 +163,7 @@ test('summary scheduling triggers every twelve rounds only', () => {
 });
 
 test('all model prompts are standalone non-empty files', async () => {
-    for (const name of ['interpreter', 'director', 'runtime-update', 'summary']) {
+    for (const name of ['interpreter', 'director', 'runtime-update', 'summary', 'style-analyzer']) {
         const prompt = await readFile(path.join(root, 'prompts', `${name}.txt`), 'utf8');
         assert.ok(prompt.trim().length > 100, `${name} prompt should not be empty`);
     }

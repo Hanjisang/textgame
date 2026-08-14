@@ -1,3 +1,11 @@
+import {
+    buildStyleMemoryPrompt,
+    buildStylePrompt,
+    emptyRecentStyleMemory,
+    normalizeRecentStyleMemory,
+    normalizeStyleSettings,
+} from './style-manager.js';
+
 export const METADATA_KEY = 'galgameV2';
 export const STATE_VERSION = 2;
 
@@ -11,7 +19,7 @@ export const PACING_LABELS = Object.freeze({
 
 export const SAMPLING_PRESETS = Object.freeze({
     stable: { label: '稳定', temperature: 0.75, topP: 0.88, topK: 40, minP: 0.05, repeatPenalty: 1.07 },
-    balanced: { label: '平衡', temperature: 0.90, topP: 0.92, topK: 40, minP: 0.05, repeatPenalty: 1.06 },
+    balanced: { label: '平衡', temperature: 0.92, topP: 0.92, topK: 40, minP: 0.05, repeatPenalty: 1.06 },
     creative: { label: '创造', temperature: 1.03, topP: 0.95, topK: 40, minP: 0.05, repeatPenalty: 1.05 },
 });
 
@@ -56,6 +64,8 @@ export function createStoryState(input = {}) {
         assistSuggestions: Boolean(input.assistSuggestions),
         userStoryRules: normalizeStrings(input.userStoryRules),
         runtimeStoryRules: [],
+        style: normalizeStyleSettings(input.style),
+        recentStyleMemory: emptyRecentStyleMemory(),
         bible: emptyBible(),
         runtime: emptyRuntime(),
         summary: '',
@@ -76,6 +86,8 @@ export function normalizeState(value) {
         pacing: clampPacing(value.pacing),
         userStoryRules: normalizeStrings(value.userStoryRules),
         runtimeStoryRules: normalizeStrings(value.runtimeStoryRules),
+        style: normalizeStyleSettings(value.style),
+        recentStyleMemory: normalizeRecentStyleMemory(value.recentStyleMemory),
         bible: normalizeBible(value.bible),
         runtime: normalizeRuntime(value.runtime),
         summary: String(value.summary ?? ''),
@@ -209,6 +221,10 @@ export function applyDirectorCommand(state, rawCommand) {
 export function buildDirectorContext(directorPrompt, state, recentHistory = '', recalledMemory = '') {
     const current = normalizeState(state);
     const sampling = SAMPLING_PRESETS[current.samplingPreset];
+    const styleSections = current.style.enabled ? [
+        section('STYLE PROFILE', buildStylePrompt(current.style.profile)),
+        section('RECENT STYLE MEMORY', buildStyleMemoryPrompt(current.recentStyleMemory)),
+    ] : [];
     return [
         directorPrompt.trim(),
         section('USER ORIGINAL SETTING', current.originalSetting || null),
@@ -221,6 +237,7 @@ export function buildDirectorContext(directorPrompt, state, recentHistory = '', 
             runtimeRules: current.runtimeStoryRules,
             assistSuggestions: current.assistSuggestions,
         }),
+        ...styleSections,
         section('RUNTIME', current.runtime),
         section('SUMMARY', current.summary || null),
         section('RECALLED MEMORY', recalledMemory || null),

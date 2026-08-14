@@ -64,6 +64,14 @@
                         <div class="galgame-range-labels" aria-hidden="true"><span>极慢</span><span>自然</span><span>高密度</span></div>
                     </div>
 
+                    <div class="galgame-field">
+                        <label for="galgame-style">文风</label>
+                        <select id="galgame-style" name="style">
+                            <option value="immersive-interactive" selected>沉浸互动</option>
+                            <option value="custom">自定义</option>
+                        </select>
+                    </div>
+
                     <div class="galgame-switch-row">
                         <div>
                             <label for="galgame-assist">辅助行动建议</label>
@@ -89,6 +97,21 @@
                                     <option value="balanced" selected>平衡</option>
                                     <option value="creative">创造</option>
                                 </select>
+                            </div>
+                            <div class="galgame-field">
+                                <label for="galgame-style-reference">文风参考</label>
+                                <textarea id="galgame-style-reference" name="styleReference" rows="6" maxlength="12000" placeholder="粘贴参考文本"></textarea>
+                                <div class="galgame-style-actions">
+                                    <button class="galgame-secondary" type="button" data-action="analyze-style">
+                                        <span class="galgame-button-content"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>分析文风</span></span>
+                                        <span class="galgame-button-loading" hidden><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i><span>分析中</span></span>
+                                    </button>
+                                    <p id="galgame-style-analysis-status" class="galgame-inline-status" role="status" aria-live="polite"></p>
+                                </div>
+                            </div>
+                            <div class="galgame-style-preview">
+                                <p>Style Profile</p>
+                                <pre id="galgame-style-profile-preview"></pre>
                             </div>
                         </div>
                     </details>
