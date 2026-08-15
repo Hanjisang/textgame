@@ -7,7 +7,7 @@ import {
 } from './style-manager.js';
 
 export const METADATA_KEY = 'galgameV2';
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 export const PACING_LABELS = Object.freeze({
     1: '极慢',
@@ -22,6 +22,10 @@ export const SAMPLING_PRESETS = Object.freeze({
     balanced: { label: '平衡', temperature: 0.92, topP: 0.92, topK: 40, minP: 0.05, repeatPenalty: 1.06 },
     creative: { label: '创造', temperature: 1.03, topP: 0.95, topK: 40, minP: 0.05, repeatPenalty: 1.05 },
 });
+
+const SCENE_PHASES = new Set(['setup', 'development', 'turn', 'resolution', 'transition']);
+const PROGRESS_KINDS = new Set(['result', 'information', 'npc_action', 'consequence', 'resolution', 'transition', 'none']);
+const THREAD_STATUSES = new Set(['active', 'blocked', 'resolving']);
 
 export function emptyBible() {
     return {
@@ -47,6 +51,10 @@ export function emptyRuntime() {
         relationships: [],
         openThreads: [],
         resolvedThreads: [],
+        scene: emptySceneState(),
+        activeThreads: [],
+        npcIntentions: [],
+        constraintViolations: [],
         suggestions: [],
     };
 }
@@ -197,23 +205,75 @@ export function normalizeRuntime(value) {
         relationships: normalizeRecords(value.relationships ?? value.relationshipChanges),
         openThreads: normalizeRecords(value.openThreads),
         resolvedThreads: normalizeRecords(value.resolvedThreads),
+        scene: normalizeSceneState(value.scene),
+        activeThreads: normalizeActiveThreads(value.activeThreads),
+        npcIntentions: normalizeNpcIntentions(value.npcIntentions),
+        constraintViolations: normalizeStrings(value.constraintViolations).slice(0, 6),
         suggestions: normalizeStrings(value.suggestions).slice(0, 3),
     };
 }
 
 export function mergeRuntime(current, update) {
     const previous = normalizeRuntime(current);
-    const next = normalizeRuntime(update);
+    const raw = update && typeof update === 'object' ? update : {};
+    const next = normalizeRuntime(raw);
+    const rawScene = raw.scene && typeof raw.scene === 'object' ? raw.scene : {};
+    const progress = normalizeProgressSignal(raw.progress);
+    const sceneChanged = rawScene.changed === true;
+    const hasMomentumSignal = Boolean(
+        (raw.scene && typeof raw.scene === 'object')
+        || (raw.progress && typeof raw.progress === 'object'),
+    );
+
+    const sceneGoalCandidate = nullableString(rawScene.goal);
+    const scenePhaseCandidate = SCENE_PHASES.has(rawScene.phase) ? rawScene.phase : null;
+    const sceneProgressCandidate = nullableString(rawScene.progress) ?? progress.note;
+    const turnCount = !hasMomentumSignal
+        ? previous.scene.turnCount
+        : sceneChanged
+            ? 1
+            : previous.scene.turnCount + 1;
+    const stagnantTurns = !hasMomentumSignal
+        ? previous.scene.stagnantTurns
+        : sceneChanged || progress.advanced
+            ? 0
+            : previous.scene.stagnantTurns + 1;
+
+    let sceneGoal = previous.scene.goal;
+    if (sceneGoalCandidate) sceneGoal = sceneGoalCandidate;
+    else if (sceneChanged) sceneGoal = null;
+
+    let scenePhase = previous.scene.phase;
+    if (scenePhaseCandidate) scenePhase = scenePhaseCandidate;
+    else if (sceneChanged) scenePhase = 'setup';
+
+    const lastProgress = progress.advanced
+        ? (sceneProgressCandidate ?? previous.scene.lastProgress)
+        : sceneChanged
+            ? sceneProgressCandidate
+            : previous.scene.lastProgress;
+
     return {
         time: next.time ?? previous.time,
         location: next.location ?? previous.location,
-        presentCharacters: next.presentCharacters.length ? next.presentCharacters : previous.presentCharacters,
+        presentCharacters: Array.isArray(raw.presentCharacters) ? next.presentCharacters : previous.presentCharacters,
         knownFacts: mergeUnique(previous.knownFacts, next.knownFacts),
         recentEvents: mergeUnique(previous.recentEvents, next.recentEvents).slice(-12),
         relationships: mergeUnique(previous.relationships, next.relationships),
-        openThreads: next.openThreads.length ? next.openThreads : previous.openThreads,
+        openThreads: Array.isArray(raw.openThreads) ? next.openThreads : previous.openThreads,
         resolvedThreads: mergeUnique(previous.resolvedThreads, next.resolvedThreads),
-        suggestions: next.suggestions,
+        scene: {
+            goal: sceneGoal,
+            phase: scenePhase,
+            turnCount,
+            stagnantTurns,
+            lastProgress,
+            mustAdvance: stagnantTurns >= 2,
+        },
+        activeThreads: Array.isArray(raw.activeThreads) ? next.activeThreads : previous.activeThreads,
+        npcIntentions: Array.isArray(raw.npcIntentions) ? next.npcIntentions : previous.npcIntentions,
+        constraintViolations: Array.isArray(raw.constraintViolations) ? next.constraintViolations : [],
+        suggestions: Array.isArray(raw.suggestions) ? next.suggestions : previous.suggestions,
     };
 }
 
@@ -249,6 +309,7 @@ export function buildDirectorContext(directorPrompt, state, recentHistory = '', 
     return [
         directorPrompt.trim(),
         section('USER ORIGINAL SETTING', current.originalSetting || null),
+        section('HARD CONSTRAINTS', buildHardConstraints(current)),
         section('STORY FACTS', current.bible.facts),
         section('STORY RULES', {
             mode: current.mode,
@@ -259,6 +320,7 @@ export function buildDirectorContext(directorPrompt, state, recentHistory = '', 
             assistSuggestions: current.assistSuggestions,
         }),
         ...styleSections,
+        section('STORY MOMENTUM', buildStoryMomentum(current.runtime, current.pacing)),
         section('RUNTIME', current.runtime),
         section('SUMMARY', current.summary || null),
         section('RECALLED MEMORY', recalledMemory || null),
@@ -267,14 +329,37 @@ export function buildDirectorContext(directorPrompt, state, recentHistory = '', 
     ].join('\n\n');
 }
 
+export function buildStoryMomentum(runtime, pacing = 3) {
+    const current = normalizeRuntime(runtime);
+    const softLimit = sceneSoftLimit(pacing);
+    let mode = 'normal';
+    if (current.constraintViolations.length) mode = 'repair_constraints';
+    else if (current.scene.mustAdvance || current.scene.stagnantTurns >= 2) mode = 'must_advance';
+    else if (current.scene.turnCount >= softLimit) mode = 'advance';
+
+    return {
+        mode,
+        sceneGoal: current.scene.goal,
+        scenePhase: current.scene.phase,
+        sceneTurnCount: current.scene.turnCount,
+        stagnantTurns: current.scene.stagnantTurns,
+        lastProgress: current.scene.lastProgress,
+        activeThreads: current.activeThreads,
+        npcIntentions: current.npcIntentions,
+        constraintViolations: current.constraintViolations,
+        directive: momentumDirective(mode),
+    };
+}
+
 export function shouldSummarize(round, interval = 12) {
     return Number(round) > 0 && Number(round) % interval === 0;
 }
 
-export function formatRecentHistory(chat, limit = 24) {
+export function formatRecentHistory(chat, limit = 24, { excludeTrailingUser = true } = {}) {
     if (!Array.isArray(chat)) return '';
-    return chat
-        .filter(message => !message?.is_system && typeof message?.mes === 'string')
+    const messages = chat.filter(message => !message?.is_system && typeof message?.mes === 'string');
+    if (excludeTrailingUser && messages.at(-1)?.is_user) messages.pop();
+    return messages
         .slice(-limit)
         .map(message => {
             if (message.is_user) return `USER: ${message.mes}`;
@@ -286,6 +371,109 @@ export function formatRecentHistory(chat, limit = 24) {
         })
         .filter(Boolean)
         .join('\n\n');
+}
+
+function emptySceneState() {
+    return {
+        goal: null,
+        phase: 'setup',
+        turnCount: 0,
+        stagnantTurns: 0,
+        lastProgress: null,
+        mustAdvance: false,
+    };
+}
+
+function normalizeSceneState(value) {
+    const base = emptySceneState();
+    if (!value || typeof value !== 'object') return base;
+    const turnCount = clampCounter(value.turnCount);
+    const stagnantTurns = clampCounter(value.stagnantTurns);
+    return {
+        goal: nullableString(value.goal),
+        phase: SCENE_PHASES.has(value.phase) ? value.phase : base.phase,
+        turnCount,
+        stagnantTurns,
+        lastProgress: nullableString(value.lastProgress ?? value.progress),
+        mustAdvance: typeof value.mustAdvance === 'boolean' ? value.mustAdvance : stagnantTurns >= 2,
+    };
+}
+
+function normalizeProgressSignal(value) {
+    if (!value || typeof value !== 'object') {
+        return { advanced: false, kind: 'none', note: null };
+    }
+    return {
+        advanced: value.advanced === true,
+        kind: PROGRESS_KINDS.has(value.kind) ? value.kind : 'none',
+        note: nullableString(value.note),
+    };
+}
+
+function normalizeActiveThreads(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set();
+    const result = [];
+    for (const item of value) {
+        const thread = typeof item === 'string'
+            ? nullableString(item)
+            : nullableString(item?.thread ?? item?.name ?? item?.topic);
+        if (!thread || seen.has(thread)) continue;
+        seen.add(thread);
+        const status = typeof item === 'object' && THREAD_STATUSES.has(item?.status) ? item.status : 'active';
+        const lastProgress = typeof item === 'object' ? nullableString(item?.lastProgress ?? item?.progress) : null;
+        result.push({ thread, status, lastProgress });
+        if (result.length >= 4) break;
+    }
+    return result;
+}
+
+function normalizeNpcIntentions(value) {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set();
+    const result = [];
+    for (const item of value) {
+        if (!item || typeof item !== 'object') continue;
+        const character = nullableString(item.character ?? item.name);
+        const goal = nullableString(item.goal ?? item.intent);
+        if (!character || !goal) continue;
+        const key = `${character}\u0000${goal}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push({ character, goal });
+        if (result.length >= 4) break;
+    }
+    return result;
+}
+
+function buildHardConstraints(state) {
+    return {
+        originalSetting: state.originalSetting || null,
+        playerIdentity: state.bible.facts.player.identity,
+        worldRules: state.bible.facts.world.rules,
+        storyRules: state.bible.facts.storyRules,
+        userRules: state.userStoryRules,
+        runtimeRules: state.runtimeStoryRules,
+        rule: '以上明确事实与禁止不可被 RUNTIME、既往冲突文本、推断或新创造内容覆盖。',
+    };
+}
+
+function momentumDirective(mode) {
+    if (mode === 'repair_constraints') {
+        return '上一轮检测到硬约束冲突。本轮不得继续强化冲突内容；回到与用户硬约束相容的现有因果线，并完成一个真实推进。';
+    }
+    if (mode === 'must_advance') {
+        return '场景已连续缺少实质变化。本轮禁止重复同一线索、反应或气氛；必须从已有因果、activeThreads、NPC 目标或玩家已造成的后果中推进、解决或自然转场。';
+    }
+    if (mode === 'advance') {
+        return '当前场景已持续较多回合。本轮应产生明显状态变化，优先推进或收束已有因果；不要仅增加描述密度。';
+    }
+    return '保持自然推进：完成一个有意义的叙事 beat，再把行动权交还玩家。';
+}
+
+function sceneSoftLimit(pacing) {
+    const limits = { 1: 8, 2: 7, 3: 6, 4: 5, 5: 4 };
+    return limits[clampPacing(pacing)] ?? 6;
 }
 
 function stripReliableOrphanedThinkPrefix(text) {
@@ -304,6 +492,11 @@ function section(name, value) {
 function clampPacing(value) {
     const number = Number(value);
     return Number.isFinite(number) ? Math.min(5, Math.max(1, Math.round(number))) : 3;
+}
+
+function clampCounter(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(999, Math.max(0, Math.round(number))) : 0;
 }
 
 function nullableString(value) {

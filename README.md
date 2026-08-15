@@ -1,6 +1,8 @@
-# GALGAME V2.1
+# GALGAME V2.2
 
 GALGAME V2 是一个运行在 SillyTavern 内的本地 AI 互动故事扩展。程序保持事实、记忆、上下文与规则，故事内容由本地模型生成。
+
+V2.2 增加 Story Momentum：Runtime 会记录当前场景目标、阶段、持续轮数、连续无实质推进轮数、活跃因果线和已确认的 NPC 目标。Director 不再把玩家当作唯一剧情发动机；当场景开始原地重复时，只允许从既有因果、NPC 目标或玩家已经造成的后果中推进、解决或自然转场，不靠随机秘密、陌生人、事故或反转制造“剧情感”。
 
 ## 启动
 
@@ -28,6 +30,21 @@ GGUF 模型不包含在 Git 仓库中。请将模型放入项目根目录或 `mo
 ```
 
 “故事信息”只显示已确定事实、当前状态、摘要和已公开的未解决事件。高级用户可以直接编辑 Story Bible，开发者模式可查看本轮 Prompt 组装结果。
+
+## Story Momentum
+
+V2.2 的推进逻辑不要求“每轮发生大事件”。有效推进包括：玩家行为得到实际结果、已有因果向前发展、新信息被确认、NPC 为已确认目标采取行动、已有原因产生后果、问题得到部分解决或场景自然转入下一阶段。
+
+Runtime 中：
+
+- `scene.turnCount`：当前场景已经持续的 Runtime 回合数。
+- `scene.stagnantTurns`：连续没有实质状态变化的回合数。
+- `scene.mustAdvance`：连续停滞达到阈值后开启。
+- `activeThreads`：当前真正处于运动中的公开因果线。
+- `npcIntentions`：文本已经能够确认的 NPC 当前目标，不用于创造隐藏动机。
+- `constraintViolations`：最新正文若与用户硬约束直接冲突，用于阻止下一轮继续强化错误内容。
+
+用户原始设定中的明确事实、禁止、Story Facts 和明确导演规则属于 Hard Constraints，优先级高于冲突的 Runtime 或既往助手文本。
 
 ## 手机访问
 
@@ -58,4 +75,15 @@ GALGAME 的故事正文统一通过 `generateRaw` 生成，使用闭合的 `NO_T
 npm test
 npm run check
 npm run test:style-e2e
+npm run test:momentum-e2e
 ```
+
+只测试一个 Momentum 场景：
+
+```powershell
+npm run test:momentum-e2e -- --scenario=europa-wait
+npm run test:momentum-e2e -- --scenario=camp-orders
+npm run test:momentum-e2e -- --scenario=dinner-routine
+```
+
+Momentum E2E 输出位于 `tests/output/momentum/`，其中保存每轮正文、Runtime、`preMomentum` / `postMomentum`、停滞计数、相邻文本相似度以及汇总报告。是否最终合并 V2.2 应以真实 Qwen3.5 连续试玩结果为准，而不是只看单元测试。
