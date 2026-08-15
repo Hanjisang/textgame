@@ -155,13 +155,34 @@ export function sanitizeBibleAgainstSource(source, value) {
 }
 
 export function sanitizeNarrative(text) {
-    const cleaned = String(text ?? '')
+    let cleaned = String(text ?? '')
         .replace(/^\s*Assistant\s*:\s*/i, '')
-        .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
+        .replace(/<think\b[^>]*>[\s\S]*?<\/think\s*>/gi, '')
+        .replace(/<think\b[^>]*>[\s\S]*$/gi, '');
+    cleaned = stripReliableOrphanedThinkPrefix(cleaned)
+        .replace(/<\/think\s*>/gi, '')
         .replace(/```(?:json)?\s*[\s\S]*?```\s*/gi, '')
         .trim();
     if (!cleaned) throw new Error('模型未返回有效剧情文本');
     return cleaned;
+}
+
+export function sanitizeAssistantMessage(message) {
+    if (!message || typeof message !== 'object' || message.is_user || message.is_system) return message;
+    const mes = sanitizeNarrative(message.mes);
+    const swipeId = Number.isInteger(message.swipe_id) ? message.swipe_id : 0;
+    const swipes = Array.isArray(message.swipes) ? [...message.swipes] : undefined;
+    if (swipes?.length) swipes[swipeId] = mes;
+    const swipeInfo = Array.isArray(message.swipe_info) ? message.swipe_info.map((item, index) => (
+        index === swipeId ? { ...item, extra: { ...item?.extra, reasoning: '' } } : item
+    )) : undefined;
+    return {
+        ...message,
+        mes,
+        extra: { ...message.extra, reasoning: '' },
+        ...(swipes ? { swipes } : {}),
+        ...(swipeInfo ? { swipe_info: swipeInfo } : {}),
+    };
 }
 
 export function normalizeRuntime(value) {
@@ -255,8 +276,25 @@ export function formatRecentHistory(chat, limit = 24) {
     return chat
         .filter(message => !message?.is_system && typeof message?.mes === 'string')
         .slice(-limit)
-        .map(message => `${message.is_user ? 'USER' : 'ASSISTANT'}: ${message.mes}`)
+        .map(message => {
+            if (message.is_user) return `USER: ${message.mes}`;
+            try {
+                return `ASSISTANT: ${sanitizeAssistantMessage(message).mes}`;
+            } catch {
+                return '';
+            }
+        })
+        .filter(Boolean)
         .join('\n\n');
+}
+
+function stripReliableOrphanedThinkPrefix(text) {
+    const match = /<\/think\s*>/i.exec(text);
+    if (!match || /<think\b[^>]*>/i.test(text.slice(0, match.index))) return text;
+    const prefix = text.slice(0, match.index).trim();
+    const reasoningLabel = /^(?:analysis|reasoning|internal reasoning|思考过程|内部推理|内部思考)(?:\s*[:：]|[\s，。…-])/i;
+    if (!reasoningLabel.test(prefix)) return text;
+    return text.slice(match.index + match[0].length);
 }
 
 function section(name, value) {

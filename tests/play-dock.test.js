@@ -59,17 +59,42 @@ test('play dock markup and styling preserve the mobile interaction contract', as
     assert.match(style, /#chat[\s\S]*padding-bottom:[^;]*--gal-play-dock-height/);
 });
 
-test('play input proxies the native SillyTavern composer and never calls KoboldCpp', async () => {
+test('native continuation uses the unified no-think narrative pipeline', async () => {
     const source = await readFile(path.join(root, 'extension', 'GALGAME', 'index.js'), 'utf8');
     const start = source.indexOf('function submitPlayInput');
     const end = source.indexOf('\nfunction openDirectorSheet', start);
     const implementation = source.slice(start, end);
-    assert.match(implementation, /#send_textarea/);
-    assert.match(implementation, /querySelectorAll\('#send_textarea'\)/);
-    assert.match(implementation, /dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/);
-    assert.match(implementation, /await sendTextareaMessage\(\)/);
+    assert.match(implementation, /await sendMessageAsUser\(text, '', null, false\)/);
+    assert.match(implementation, /await generateNarrativeTurn\(text\)/);
+    assert.match(implementation, /await appendDirectorMessage\(narrative\)/);
     assert.match(implementation, /normalizeDirectorCardFields\(\)/);
-    assert.doesNotMatch(implementation, /generateRaw|getStatusKobold|fetch\(/);
+    assert.doesNotMatch(implementation, /sendTextareaMessage|#send_textarea|fetch\(/);
+
+    const pipelineStart = source.indexOf('async function generateNarrativeTurn');
+    const pipelineEnd = source.indexOf('\nasync function onAssistantMessage', pipelineStart);
+    const pipeline = source.slice(pipelineStart, pipelineEnd);
+    assert.match(pipeline, /formatRecentHistory\(context\.chat, 16\)/);
+    assert.match(pipeline, /buildDirectorContext/);
+    assert.match(pipeline, /prefill: NO_THINK_PREFILL/);
+    assert.match(pipeline, /return sanitizeNarrative\(raw\)/);
+    assert.match(source, /generateNarrativeTurn\(setting, \{ isOpening: true \}\)/);
+    assert.doesNotMatch(source, /sendTextareaMessage/);
+});
+
+test('runtime and summary consumers receive sanitized assistant narrative', async () => {
+    const source = await readFile(path.join(root, 'extension', 'GALGAME', 'index.js'), 'utf8');
+    const runtimeStart = source.indexOf('async function updateRuntimeFromMessage');
+    const runtimeEnd = source.indexOf('\nasync function refreshSummary', runtimeStart);
+    const runtime = source.slice(runtimeStart, runtimeEnd);
+    assert.match(runtime, /sanitizeAssistantMessage\(context\.chat\?\.\[messageId\]\)/);
+    assert.match(runtime, /latestScene: message\.mes/);
+    assert.match(runtime, /sanitizeAssistantMessage\(item\)\.mes/);
+
+    const summaryStart = source.indexOf('async function refreshSummary');
+    const summaryEnd = source.indexOf('\nfunction markModelUnavailable', summaryStart);
+    const summary = source.slice(summaryStart, summaryEnd);
+    assert.match(summary, /formatRecentHistory\(getContext\(\)\.chat, 30\)/);
+    assert.match(summary, /sanitizeNarrative\(await generateRaw/);
 });
 
 test('native SillyTavern controls exclude the duplicate Backgrounds preview DOM', async () => {

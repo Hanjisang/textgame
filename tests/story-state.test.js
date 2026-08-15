@@ -7,10 +7,12 @@ import {
     applyDirectorCommand,
     buildDirectorContext,
     createStoryState,
+    formatRecentHistory,
     mergeRuntime,
     normalizeBible,
     parseModelJson,
     sanitizeBibleAgainstSource,
+    sanitizeAssistantMessage,
     sanitizeNarrative,
     shouldSummarize,
 } from '../extension/GALGAME/lib/story-state.js';
@@ -112,8 +114,35 @@ test('source-supported reordered identity details survive conservative filtering
 test('narrative sanitizer removes leaked JSON debug blocks', () => {
     const raw = 'Assistant:\n<think>内部思考</think>\n```json\n{"runtime":{}}\n```\n窗外的日光落在桌面上。';
     assert.equal(sanitizeNarrative(raw), '窗外的日光落在桌面上。');
+    assert.equal(sanitizeNarrative('内部推理……\n</think>\n窗外的日光落在桌面上。'), '窗外的日光落在桌面上。');
+    assert.equal(sanitizeNarrative('设备日志写着异常</think>标记。'), '设备日志写着异常标记。');
     assert.throws(() => sanitizeNarrative('```json\n{}\n```'), /剧情文本/);
     assert.throws(() => sanitizeNarrative('<think>只有内部思考'), /剧情文本/);
+});
+
+test('assistant reasoning is removed before runtime, summary, and style consumers', () => {
+    const message = {
+        is_user: false,
+        is_system: false,
+        mes: '<think>不应进入状态的推理</think>控制台亮起一盏红灯。',
+        extra: { reasoning: '另一段隐藏推理' },
+        swipe_id: 0,
+        swipes: ['<think>不应进入状态的推理</think>控制台亮起一盏红灯。'],
+        swipe_info: [{ extra: { reasoning: '另一段隐藏推理' } }],
+    };
+    const sanitized = sanitizeAssistantMessage(message);
+    assert.equal(sanitized.mes, '控制台亮起一盏红灯。');
+    assert.equal(sanitized.extra.reasoning, '');
+    assert.equal(sanitized.swipes[0], '控制台亮起一盏红灯。');
+    assert.equal(sanitized.swipe_info[0].extra.reasoning, '');
+
+    const history = formatRecentHistory([
+        { is_user: true, is_system: false, mes: '检查控制台' },
+        message,
+    ]);
+    assert.match(history, /USER: 检查控制台/);
+    assert.match(history, /ASSISTANT: 控制台亮起一盏红灯。/);
+    assert.doesNotMatch(history, /think|推理/);
 });
 
 test('model JSON parser accepts fenced output and rejects prose-only output', () => {

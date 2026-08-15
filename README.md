@@ -46,6 +46,12 @@ http://192.168.0.103:8000/?galgame=1
 - 本地模型断开时显示“本地模型不可用”并暂停故事，不会生成预制剧情。
 - 启动日志位于 `runtime/logs/`。
 
+## Qwen3.5 Thinking
+
+GALGAME 的故事正文统一通过 `generateRaw` 生成，使用闭合的 `NO_THINK_PREFILL`，并在写入聊天、Runtime、摘要和文风记忆前清理 `<think>` 内容。Prompt 末尾的 `/no_think` 只是附加提示，不是 Qwen3.5 官方提供的 thinking 开关，也不能单独作为防泄漏保障。
+
+当前 SillyTavern/KoboldCpp 集成使用 KoboldAI 文本补全接口，`generateRaw` 无法传递 `chat_template_kwargs.enable_thinking=false`，因此本版本没有声明启用该参数。若后续切换到支持该参数的 Jinja Chat Template 接口，应显式关闭 thinking，同时继续保留 prefill 与输出清洗作为防线。
+
 ## 开发验证
 
 ```powershell

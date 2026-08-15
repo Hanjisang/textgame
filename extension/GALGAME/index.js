@@ -5,7 +5,6 @@ import {
     extension_prompt_types,
     generateRaw,
     online_status,
-    sendTextareaMessage,
     sendMessageAsUser,
 } from '../../../../script.js';
 import { getContext, saveMetadataDebounced } from '../../../extensions.js';
@@ -28,6 +27,7 @@ import {
     normalizeBible,
     normalizeState,
     parseModelJson,
+    sanitizeAssistantMessage,
     sanitizeBibleAgainstSource,
     sanitizeNarrative,
     shouldSummarize,
@@ -48,6 +48,9 @@ import {
 
 const PROMPT_KEY = 'GALGAME_V2_DIRECTOR';
 const SUMMARY_INTERVAL = 12;
+const NARRATIVE_RESPONSE_LENGTH = 900;
+// Qwen3.5 does not officially use /no_think as a thinking switch. The closed
+// think prefill and post-generation sanitizer are the safeguards on this path.
 const NO_THINK_PREFILL = '<think>\n\n</think>\n\n';
 const JSON_PREFILL = `${NO_THINK_PREFILL}{`;
 let prompts = null;
@@ -169,14 +172,7 @@ async function startStory(event) {
         setStartBusy(true, '正在生成第一幕');
 
         await sendMessageAsUser(setting, '', null, true);
-        const directorSystem = buildDirectorContext(prompts.director, state);
-        const opening = sanitizeNarrative(await generateRaw({
-            prompt: '这是首幕。建立一个具体时刻，让世界开始运行，并在玩家可以立即介入的位置停下。严格执行首幕玩家边界：正文不得用“你”“你的”或“玩家”描述任何行动、姿态、持有物、身体感受、注意、知识或想法，不得建立玩家旧识；用户说独自时不得引入现场人物、来电者或求助者。只呈现环境、设备、公开信息和非玩家角色主动发生的变化。\n\n/no_think',
-            systemPrompt: directorSystem,
-            responseLength: 900,
-            trimNames: false,
-            prefill: NO_THINK_PREFILL,
-        }));
+        const opening = await generateNarrativeTurn(setting, { isOpening: true });
 
         await appendDirectorMessage(opening);
         state.active = true;
@@ -267,23 +263,49 @@ function assertModelAvailable() {
 async function appendDirectorMessage(text) {
     const context = getContext();
     const timestamp = new Date().toISOString();
-    const message = {
+    const message = sanitizeAssistantMessage({
         name: 'GALGAME Director',
         is_user: false,
         is_system: false,
         send_date: timestamp,
-        mes: String(text).trim(),
+        mes: text,
         extra: { api: 'galgame', model: 'local', reasoning: '' },
         swipe_id: 0,
-        swipes: [String(text).trim()],
+        swipes: [text],
         swipe_info: [{ send_date: timestamp, extra: { api: 'galgame', model: 'local', reasoning: '' } }],
-    };
+    });
     context.chat.push(message);
     const messageId = context.chat.length - 1;
     await eventSource.emit(event_types.MESSAGE_RECEIVED, messageId, 'galgame');
     context.addOneMessage(message);
     await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, messageId, 'galgame');
     await context.saveChat();
+}
+
+async function generateNarrativeTurn(playerInput, { isOpening = false } = {}) {
+    assertModelAvailable();
+    const state = currentState();
+    const context = getContext();
+    applySamplingPreset(state.samplingPreset);
+
+    const recentHistory = formatRecentHistory(context.chat, 16);
+    const directorSystem = buildDirectorContext(
+        prompts.director,
+        state,
+        recentHistory,
+        'SillyTavern Vectorization 在启用时自动提供。',
+    );
+    const prompt = isOpening
+        ? `这是首幕。建立一个具体时刻，让世界开始运行，并在玩家可以立即介入的位置停下。严格执行首幕玩家边界：正文不得用“你”“你的”或“玩家”描述任何行动、姿态、持有物、身体感受、注意、知识或想法，不得建立玩家旧识；用户说独自时不得引入现场人物、来电者或求助者。只呈现环境、设备、公开信息和非玩家角色主动发生的变化。\n\n用户本轮输入：\n${playerInput}\n\n只输出故事正文。\n\n/no_think`
+        : `继续当前故事。\n\n玩家本轮输入：\n${playerInput}\n\n从上一刻自然继续。只输出故事正文。\n\n/no_think`;
+    const raw = await generateRaw({
+        prompt,
+        systemPrompt: directorSystem,
+        responseLength: NARRATIVE_RESPONSE_LENGTH,
+        trimNames: false,
+        prefill: NO_THINK_PREFILL,
+    });
+    return sanitizeNarrative(raw);
 }
 
 async function onAssistantMessage(messageId) {
@@ -303,7 +325,7 @@ async function updateRuntimeFromMessage(messageId, isOpening = false) {
         assertModelAvailable();
         applySamplingPreset(state.samplingPreset);
         const context = getContext();
-        const message = context.chat?.[messageId];
+        const message = sanitizeAssistantMessage(context.chat?.[messageId]);
         if (!message?.mes) return;
         const prompt = `${JSON.stringify({
             originalSetting: state.originalSetting,
@@ -321,7 +343,16 @@ async function updateRuntimeFromMessage(messageId, isOpening = false) {
         });
         state = currentState();
         state.runtime = mergeRuntime(state.runtime, parseModelJson(rawUpdate));
-        state.recentStyleMemory = analyzeStyleTendencies(context.chat, 6);
+        const recentNarratives = context.chat
+            .filter(item => item && !item.is_user && !item.is_system)
+            .flatMap(item => {
+                try {
+                    return [sanitizeAssistantMessage(item).mes];
+                } catch {
+                    return [];
+                }
+            });
+        state.recentStyleMemory = analyzeStyleTendencies(recentNarratives, 6);
         state.lastRuntimeMessageId = messageId;
         state.round += 1;
         state.paused = false;
@@ -342,7 +373,7 @@ async function refreshSummary() {
     let state = currentState();
     applySamplingPreset(state.samplingPreset);
     const history = formatRecentHistory(getContext().chat, 30);
-    const summary = await generateRaw({
+    const summary = sanitizeNarrative(await generateRaw({
         prompt: `${JSON.stringify({
             originalSetting: state.originalSetting,
             facts: state.bible.facts,
@@ -354,9 +385,9 @@ async function refreshSummary() {
         responseLength: 850,
         trimNames: false,
         prefill: NO_THINK_PREFILL,
-    });
+    }));
     state = currentState();
-    state.summary = String(summary).trim();
+    state.summary = summary;
     saveState(state);
 }
 
@@ -791,24 +822,25 @@ function submitPlayForm(event) {
 
 async function submitPlayInput(rawText) {
     const text = normalizePlayInput(rawText);
-    const nativeInput = getSillyTavernElement('#send_textarea');
-    if (!text || playGenerating || !hasStory() || !isModelConnected() || !(nativeInput instanceof HTMLElement)) return false;
+    if (!text || playGenerating || !hasStory() || !isModelConnected()) return false;
 
     playGenerating = true;
     normalizeDirectorCardFields();
-    document.querySelectorAll('#send_textarea').forEach(input => {
-        input.value = text;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
     document.querySelector('#galgame-play-input').value = '';
     renderPlayDock(currentState());
     try {
-        await sendTextareaMessage();
+        await sendMessageAsUser(text, '', null, false);
+        const narrative = await generateNarrativeTurn(text);
+        await appendDirectorMessage(narrative);
         return true;
     } catch (errorObject) {
         console.error('[GALGAME] 玩家行动发送失败', errorObject);
         markModelUnavailable(errorObject);
         return false;
+    } finally {
+        playGenerating = false;
+        refreshUi(currentState());
+        scrollChatToBottom();
     }
 }
 
