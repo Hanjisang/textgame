@@ -251,13 +251,87 @@
 .galgame-code-editor { min-height: min(520px, 55dvh); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; }
 .galgame-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 
-.galgame-suggestions { display: flex; gap: 8px; width: 100%; max-width: var(--sheldWidth, 100%); margin: 0 auto 8px; overflow-x: auto; scrollbar-width: thin; }
-.galgame-suggestions button { flex: 0 0 auto; min-height: 40px; max-width: min(360px, 78vw); padding: 8px 12px; overflow: hidden; border: 1px solid var(--gal-border); border-radius: 4px; background: color-mix(in srgb, var(--gal-surface) 92%, transparent); color: var(--gal-text); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.galgame-suggestions button:hover { border-color: #68645f; background: var(--gal-surface-raised); }
+.galgame-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+.galgame-play-dock {
+    width: 100%;
+    box-sizing: border-box;
+    color: var(--gal-text);
+    font: 400 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    letter-spacing: 0;
+}
+.galgame-play-dock-inner {
+    display: grid;
+    gap: 8px;
+    padding: 8px 10px 10px;
+    border: 1px solid var(--gal-border);
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+    background: color-mix(in srgb, var(--gal-bg) 96%, transparent);
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 20%);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+.galgame-play-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.galgame-play-status { position: relative; min-width: 0; margin: 0; padding-left: 16px; color: var(--gal-text); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.galgame-play-status::before { content: ""; position: absolute; top: .42em; left: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--gal-success); }
+.galgame-play-status[data-state="generating"]::before { background: var(--gal-focus); animation: galgame-pulse 1.2s ease-in-out infinite; }
+.galgame-play-status[data-state="offline"] { color: var(--gal-error); }
+.galgame-play-status[data-state="offline"]::before { background: var(--gal-error); }
+.galgame-play-tools { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.galgame-play-tool,
+.galgame-play-send,
+.galgame-play-suggestions button,
+.galgame-director-quick button {
+    min-height: 44px;
+    border: 1px solid var(--gal-border);
+    border-radius: var(--gal-radius);
+    background: var(--gal-surface);
+    color: var(--gal-text);
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background var(--gal-fast) ease-out, border-color var(--gal-fast) ease-out, color var(--gal-fast) ease-out, opacity var(--gal-fast) ease-out;
+}
+.galgame-play-tool { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 11px; }
+.galgame-play-tool:hover,
+.galgame-play-suggestions button:hover,
+.galgame-director-quick button:hover { border-color: #68645f; background: var(--gal-surface-raised); }
+.galgame-play-suggestions { display: flex; min-width: 0; gap: 8px; padding: 1px 0 3px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.galgame-play-suggestions button { flex: 0 0 auto; max-width: min(360px, 78vw); padding: 8px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.galgame-play-form { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: end; gap: 8px; min-width: 0; }
+#galgame-play-input {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    max-height: 88px;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    overflow-y: auto;
+    border: 1px solid var(--gal-border);
+    border-radius: var(--gal-radius);
+    background: #151515;
+    color: var(--gal-text);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+    resize: none;
+}
+#galgame-play-input::placeholder { color: #918c85; }
+.galgame-play-send { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-color: var(--gal-primary); background: var(--gal-primary); color: var(--gal-primary-text); font-size: 16px; }
+.galgame-play-send:hover { border-color: var(--gal-primary-hover); background: var(--gal-primary-hover); }
+.galgame-play-tool:disabled,
+.galgame-play-send:disabled,
+.galgame-play-suggestions button:disabled { cursor: not-allowed; opacity: .42; }
+.galgame-director-dialog { align-items: end; }
+.galgame-director-dialog .galgame-sheet { width: min(560px, 100%); max-height: min(620px, 86dvh); border-bottom: 0; border-radius: 8px 8px 0 0; }
+.galgame-director-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.galgame-director-quick button { padding: 8px 12px; }
+.galgame-director-form label { display: block; margin-bottom: 8px; color: var(--gal-text); font-size: 14px; font-weight: 600; }
+.galgame-director-form textarea { width: 100%; min-height: 88px; box-sizing: border-box; margin-bottom: 8px; padding: 11px 12px; border: 1px solid var(--gal-border); border-radius: var(--gal-radius); background: var(--gal-surface); color: var(--gal-text); font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
 
 .galgame-dialog :is(button, input, textarea, select, summary):focus-visible,
 .galgame-launcher:focus-visible,
-.galgame-suggestions button:focus-visible { outline: 3px solid var(--gal-focus); outline-offset: 2px; }
+.galgame-play-dock :is(button, textarea):focus-visible { outline: 3px solid var(--gal-focus); outline-offset: 2px; }
 
 @keyframes galgame-sheet-in { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: none; } }
 @keyframes galgame-pulse { 50% { opacity: .42; } }
@@ -278,9 +352,38 @@
     .galgame-dialog-actions > * { flex: 1; }
     .galgame-style-actions { align-items: stretch; flex-direction: column; }
     .galgame-style-actions .galgame-secondary { width: 100%; }
+    body.galgame-game-mode { min-height: 100dvh; }
+    body.galgame-game-mode > #sheld #send_form { display: none !important; }
+    body.galgame-game-mode > #sheld #chat {
+        max-height: calc(100vh - var(--topBarBlockSize));
+        max-height: calc(100dvh - var(--topBarBlockSize));
+        box-sizing: border-box;
+        padding-bottom: calc(var(--gal-play-dock-height, 0px) + 16px) !important;
+        scroll-padding-bottom: calc(var(--gal-play-dock-height, 0px) + 16px);
+    }
+    body.galgame-game-mode .galgame-launcher { top: max(70px, calc(env(safe-area-inset-top) + 70px)); opacity: .62; }
+    body.galgame-game-mode .galgame-play-dock {
+        position: fixed;
+        z-index: 70;
+        right: 0;
+        top: calc(var(--gal-visual-viewport-top, 0px) + var(--gal-visual-viewport-height, 100dvh) - var(--gal-play-dock-height, 0px));
+        bottom: auto;
+        left: 0;
+        width: 100%;
+        max-width: none;
+        padding-right: env(safe-area-inset-right);
+        padding-bottom: env(safe-area-inset-bottom);
+        padding-left: env(safe-area-inset-left);
+    }
+    .galgame-play-dock-inner { padding: 6px 8px 8px; border-right: 0; border-left: 0; }
+    .galgame-play-heading { gap: 8px; }
+    .galgame-play-tool { padding-right: 10px; padding-left: 10px; }
+    .galgame-play-suggestions { width: calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px); }
+    .galgame-director-dialog { padding: 0; }
+    .galgame-director-dialog .galgame-sheet { width: 100%; max-height: calc(100dvh - max(24px, env(safe-area-inset-top))); }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .galgame-sheet { animation: none; }
-    .galgame-dialog *, .galgame-launcher, .galgame-suggestions button { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+    .galgame-dialog *, .galgame-launcher, .galgame-play-dock * { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }

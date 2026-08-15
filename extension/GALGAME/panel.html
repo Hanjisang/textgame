@@ -184,6 +184,55 @@
     </section>
 </div>
 
+<section id="galgame-play-dock" class="galgame-play-dock" aria-label="GALGAME 游玩输入栏" hidden>
+    <div class="galgame-play-dock-inner">
+        <div class="galgame-play-heading">
+            <p id="galgame-play-status" class="galgame-play-status" role="status" aria-live="polite">轮到你了</p>
+            <div class="galgame-play-tools">
+                <button id="galgame-reconnect" class="galgame-play-tool" type="button" hidden>
+                    <i class="fa-solid fa-plug-circle-bolt" aria-hidden="true"></i><span>重新连接</span>
+                </button>
+                <button id="galgame-director-open" class="galgame-play-tool" type="button" aria-haspopup="dialog" aria-controls="galgame-director-dialog">
+                    <i class="fa-solid fa-clapperboard" aria-hidden="true"></i><span>导演</span>
+                </button>
+            </div>
+        </div>
+        <div id="galgame-play-suggestions" class="galgame-play-suggestions" aria-label="行动建议" hidden></div>
+        <form id="galgame-play-form" class="galgame-play-form">
+            <label class="galgame-visually-hidden" for="galgame-play-input">输入你的行动</label>
+            <textarea id="galgame-play-input" rows="1" maxlength="8000" placeholder="输入你要说的话、行动或想做的事…" enterkeyhint="send"></textarea>
+            <button id="galgame-play-send" class="galgame-play-send" type="submit" aria-label="发送行动" title="发送行动">
+                <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+            </button>
+        </form>
+    </div>
+</section>
+
+<div id="galgame-director-dialog" class="galgame-dialog galgame-director-dialog" role="dialog" aria-modal="true" aria-labelledby="galgame-director-title" hidden>
+    <button class="galgame-dialog-scrim" type="button" data-action="close-director" aria-label="关闭导演面板"></button>
+    <section class="galgame-sheet" tabindex="-1">
+        <header class="galgame-header">
+            <div><p class="galgame-kicker">本轮故事控制</p><h2 id="galgame-director-title">导演</h2></div>
+            <button class="galgame-icon-button" type="button" data-action="close-director" aria-label="关闭"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </header>
+        <div class="galgame-body">
+            <div class="galgame-director-quick" aria-label="快捷导演要求">
+                <button type="button" data-director-command="把节奏放慢">把节奏放慢</button>
+                <button type="button" data-director-command="让剧情自然推进">让剧情自然推进</button>
+                <button type="button" data-director-command="减少新人物">减少新人物</button>
+                <button type="button" data-director-command="暂停主线">暂停主线</button>
+                <button type="button" data-director-command="推进时间">推进时间</button>
+            </div>
+            <form id="galgame-director-form" class="galgame-director-form">
+                <label for="galgame-director-input">自定义导演要求</label>
+                <textarea id="galgame-director-input" rows="3" maxlength="1000" placeholder="例如：把节奏放慢"></textarea>
+                <p id="galgame-director-error" class="galgame-field-error" role="alert" hidden></p>
+                <button class="galgame-primary" type="submit"><i class="fa-solid fa-check" aria-hidden="true"></i><span>应用要求</span></button>
+            </form>
+        </div>
+    </section>
+</div>
+
 <div id="galgame-bible-dialog" class="galgame-dialog galgame-bible-dialog" role="dialog" aria-modal="true" aria-labelledby="galgame-bible-title" hidden>
     <button class="galgame-dialog-scrim" type="button" data-action="close-bible" aria-label="关闭 Story Bible 编辑器"></button>
     <section class="galgame-sheet" tabindex="-1">

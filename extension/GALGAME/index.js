@@ -5,11 +5,14 @@ import {
     extension_prompt_types,
     generateRaw,
     online_status,
+    sendTextareaMessage,
     sendMessageAsUser,
 } from '../../../../script.js';
 import { getContext, saveMetadataDebounced } from '../../../extensions.js';
 import { getStatusKobold, kai_settings } from '../../../kai-settings.js';
 import { selectContextPreset, selectInstructPreset } from '../../../instruct-mode.js';
+import { power_user } from '../../../power-user.js';
+import { tokenizers } from '../../../tokenizers.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument } from '../../../slash-commands/SlashCommandArgument.js';
@@ -35,6 +38,13 @@ import {
     analyzeStyleTendencies,
     normalizeStyleProfile,
 } from './lib/style-manager.js';
+import {
+    getPlayDockViewState,
+    isMobileGameMode,
+    normalizePlayInput,
+    shouldDefaultAssistSuggestions,
+    shouldSubmitSuggestionDirectly,
+} from './lib/play-dock.js';
 
 const PROMPT_KEY = 'GALGAME_V2_DIRECTOR';
 const SUMMARY_INTERVAL = 12;
@@ -46,6 +56,11 @@ let developerMode = false;
 let debugSnapshot = '';
 let lastFocusedElement = null;
 let draftStyleProfile = normalizeStyleProfile(DEFAULT_STYLE_PROFILE);
+let playGenerating = false;
+let playReconnectBusy = false;
+let assistPreferenceTouched = false;
+let playDockResizeObserver = null;
+let autoConnectStarted = false;
 
 function currentState() {
     return normalizeState(getContext().chatMetadata?.[METADATA_KEY]);
@@ -53,6 +68,10 @@ function currentState() {
 
 function hasStory() {
     return Boolean(getContext().chatMetadata?.[METADATA_KEY]?.active);
+}
+
+function getSillyTavernElement(selector) {
+    return [...document.querySelectorAll(selector)].find(element => !element.closest('#Backgrounds')) ?? null;
 }
 
 function saveState(state) {
@@ -168,6 +187,8 @@ async function startStory(event) {
         await updateRuntimeFromMessage(state.lastRuntimeMessageId, true);
         setFormStatus('故事已开始。');
         closeDialog('galgame-dialog');
+        refreshUi(currentState());
+        scrollChatToBottom();
     } catch (errorObject) {
         console.error('[GALGAME] 创建故事失败', errorObject);
         markModelUnavailable(errorObject);
@@ -187,6 +208,44 @@ async function ensureChatReady() {
     await waitForChatReady();
     context = getContext();
     if (context.characterId === undefined || context.characterId === null) throw new Error('无法打开 SillyTavern 聊天');
+    normalizeDirectorCardFields(context);
+}
+
+function normalizeDirectorCardFields(context = getContext()) {
+    const character = context.characters?.[Number(context.characterId)];
+    if (character?.name !== 'GALGAME Director' || !character.data) return;
+    const topLevelFields = ['description', 'personality', 'scenario', 'mes_example', 'first_mes'];
+    for (const field of topLevelFields) {
+        if (Array.isArray(character[field])) character[field] = collapseDirectorCardField(character[field]);
+    }
+    const dataFields = [
+        'description',
+        'personality',
+        'scenario',
+        'first_mes',
+        'mes_example',
+        'creator_notes',
+        'system_prompt',
+        'post_history_instructions',
+        'creator',
+        'character_version',
+    ];
+    for (const field of dataFields) {
+        const value = character.data[field];
+        if (!Array.isArray(value)) continue;
+        character.data[field] = collapseDirectorCardField(value);
+    }
+    const depthPrompt = character.data.extensions?.depth_prompt;
+    if (Array.isArray(depthPrompt?.prompt)) depthPrompt.prompt = collapseDirectorCardField(depthPrompt.prompt);
+    if (Array.isArray(depthPrompt?.role)) depthPrompt.role = collapseDirectorCardField(depthPrompt.role) || 'system';
+}
+
+function collapseDirectorCardField(value) {
+    return [...new Set(value
+        .filter(item => typeof item === 'string')
+        .map(item => item.trim())
+        .filter(Boolean))]
+        .join('\n');
 }
 
 async function waitForChatReady(timeoutMs = 5000) {
@@ -302,6 +361,7 @@ async function refreshSummary() {
 }
 
 function markModelUnavailable(errorObject) {
+    playGenerating = false;
     const state = currentState();
     state.paused = true;
     state.status = 'paused';
@@ -344,6 +404,7 @@ async function mountUi() {
     document.querySelector('#galgame-launcher').addEventListener('click', () => openDialog('galgame-dialog'));
     document.querySelectorAll('[data-action="close"]').forEach(button => button.addEventListener('click', () => closeDialog('galgame-dialog')));
     document.querySelectorAll('[data-action="close-bible"]').forEach(button => button.addEventListener('click', () => closeDialog('galgame-bible-dialog')));
+    document.querySelectorAll('[data-action="close-director"]').forEach(button => button.addEventListener('click', () => closeDialog('galgame-director-dialog')));
     document.querySelector('#galgame-create-form').addEventListener('submit', startStory);
     document.querySelector('#galgame-setting').addEventListener('input', onSettingInput);
     document.querySelector('#galgame-pacing').addEventListener('input', onPacingInput);
@@ -353,11 +414,26 @@ async function mountUi() {
     document.querySelector('[data-action="edit-bible"]').addEventListener('click', openBibleEditor);
     document.querySelector('[data-action="save-bible"]').addEventListener('click', saveBibleEditor);
     document.querySelector('[data-action="copy-debug"]').addEventListener('click', copyDebugger);
+    document.querySelector('#galgame-play-form').addEventListener('submit', submitPlayForm);
+    document.querySelector('#galgame-play-input').addEventListener('input', event => {
+        event.currentTarget.style.height = 'auto';
+        event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 88)}px`;
+        const send = document.querySelector('#galgame-play-send');
+        send.disabled = playGenerating || !isModelConnected() || !normalizePlayInput(event.currentTarget.value);
+    });
+    document.querySelector('#galgame-director-open').addEventListener('click', openDirectorSheet);
+    document.querySelector('#galgame-director-form').addEventListener('submit', submitDirectorForm);
+    document.querySelectorAll('[data-director-command]').forEach(button => button.addEventListener('click', () => applyDirectorFromDock(button.dataset.directorCommand)));
+    document.querySelector('#galgame-reconnect').addEventListener('click', reconnectLocalModel);
+    const assistInput = document.querySelector('#galgame-assist');
+    assistInput.addEventListener('change', () => { assistPreferenceTouched = true; });
+    updateAssistSuggestionDefault();
     document.querySelector('#galgame-developer-mode').addEventListener('change', event => {
         developerMode = event.currentTarget.checked;
         renderDebugger();
     });
     document.addEventListener('keydown', onGlobalKeydown);
+    mountPlayDock();
     refreshUi(currentState());
     renderStyleProfilePreview();
 }
@@ -381,7 +457,8 @@ function closeDialog(id) {
 
 function onGlobalKeydown(event) {
     if (event.key !== 'Escape') return;
-    if (!document.querySelector('#galgame-bible-dialog')?.hidden) closeDialog('galgame-bible-dialog');
+    if (!document.querySelector('#galgame-director-dialog')?.hidden) closeDialog('galgame-director-dialog');
+    else if (!document.querySelector('#galgame-bible-dialog')?.hidden) closeDialog('galgame-bible-dialog');
     else if (!document.querySelector('#galgame-dialog')?.hidden) closeDialog('galgame-dialog');
 }
 
@@ -499,7 +576,7 @@ function setFormStatus(message, isError = false) {
 function refreshUi(state) {
     renderStatus(state);
     renderInspector(state);
-    renderSuggestions(state.runtime.suggestions, state.active && state.assistSuggestions);
+    renderPlayDock(state);
     renderDebugger();
 }
 
@@ -585,36 +662,230 @@ async function copyDebugger() {
     if (window.toastr) toastr.success('已复制本轮 Prompt');
 }
 
-function renderSuggestions(suggestions, visible) {
-    let strip = document.querySelector('#galgame-suggestions');
-    if (!visible || !suggestions?.length) {
-        strip?.remove();
+function mountPlayDock() {
+    const dock = document.querySelector('#galgame-play-dock');
+    positionPlayDockHost();
+
+    playDockResizeObserver?.disconnect();
+    if (dock && window.ResizeObserver) {
+        playDockResizeObserver = new ResizeObserver(() => updatePlayDockInset());
+        playDockResizeObserver.observe(dock);
+    }
+    window.addEventListener('resize', handlePlayViewportChange, { passive: true });
+    window.visualViewport?.addEventListener('resize', handlePlayViewportChange, { passive: true });
+    window.visualViewport?.addEventListener('scroll', updateVisualViewportInset, { passive: true });
+    updateVisualViewportInset();
+    updatePlayDockInset();
+}
+
+function handlePlayViewportChange() {
+    updateAssistSuggestionDefault();
+    updateVisualViewportInset();
+    positionPlayDockHost();
+    refreshUi(currentState());
+    if (document.activeElement === document.querySelector('#galgame-play-input')) scrollChatToBottom(false);
+}
+
+function positionPlayDockHost() {
+    const dock = document.querySelector('#galgame-play-dock');
+    if (!dock) return;
+    if (window.innerWidth <= 600) {
+        if (dock.parentElement !== document.body) document.body.append(dock);
         return;
     }
-    if (!strip) {
-        strip = document.createElement('div');
-        strip.id = 'galgame-suggestions';
-        strip.className = 'galgame-suggestions';
-        strip.setAttribute('aria-label', '辅助行动建议');
-        const sendForm = document.querySelector('#send_form');
-        if (sendForm) sendForm.insertAdjacentElement('beforebegin', strip);
-        else document.body.append(strip);
+    const sendForm = getSillyTavernElement('#send_form');
+    if (sendForm && dock.nextElementSibling !== sendForm) sendForm.insertAdjacentElement('beforebegin', dock);
+}
+
+function updateAssistSuggestionDefault() {
+    const input = document.querySelector('#galgame-assist');
+    if (!input || hasStory()) return;
+    input.checked = shouldDefaultAssistSuggestions(window.innerWidth, assistPreferenceTouched);
+}
+
+function updateVisualViewportInset() {
+    const viewport = window.visualViewport;
+    const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+    document.documentElement.style.setProperty('--gal-visual-viewport-bottom', `${Math.round(inset)}px`);
+    document.documentElement.style.setProperty('--gal-visual-viewport-height', `${Math.round(viewport?.height ?? window.innerHeight)}px`);
+    document.documentElement.style.setProperty('--gal-visual-viewport-top', `${Math.round(viewport?.offsetTop ?? 0)}px`);
+}
+
+function updatePlayDockInset() {
+    const dock = document.querySelector('#galgame-play-dock');
+    const height = dock && !dock.hidden ? Math.ceil(dock.getBoundingClientRect().height) : 0;
+    document.documentElement.style.setProperty('--gal-play-dock-height', `${height}px`);
+}
+
+function isModelConnected() {
+    const status = String(online_status ?? '').toLowerCase();
+    return Boolean(status) && !['no_connection', 'offline', 'connecting'].includes(status);
+}
+
+function renderPlayDock(state) {
+    const dock = document.querySelector('#galgame-play-dock');
+    if (!dock) return;
+
+    const view = getPlayDockViewState({
+        active: state.active,
+        connected: isModelConnected(),
+        generating: playGenerating,
+        paused: state.paused,
+    });
+    dock.hidden = !view.visible;
+    document.body.classList.toggle('galgame-game-mode', isMobileGameMode(state.active, window.innerWidth));
+    if (!view.visible) {
+        updatePlayDockInset();
+        return;
     }
+
+    const status = document.querySelector('#galgame-play-status');
+    status.textContent = playReconnectBusy ? '正在重新连接本地模型…' : view.status;
+    status.dataset.state = view.offline ? 'offline' : playGenerating || playReconnectBusy ? 'generating' : 'ready';
+    const input = document.querySelector('#galgame-play-input');
+    const send = document.querySelector('#galgame-play-send');
+    const director = document.querySelector('#galgame-director-open');
+    const reconnect = document.querySelector('#galgame-reconnect');
+    input.disabled = view.controlsDisabled || playReconnectBusy;
+    send.disabled = view.controlsDisabled || playReconnectBusy || !normalizePlayInput(input.value);
+    director.disabled = playGenerating;
+    reconnect.hidden = !view.offline;
+    reconnect.disabled = playReconnectBusy;
+    renderSuggestions(state.runtime.suggestions, state.assistSuggestions, view.controlsDisabled || playReconnectBusy);
+    requestAnimationFrame(updatePlayDockInset);
+}
+
+function renderSuggestions(suggestions, visible, disabled = false) {
+    const strip = document.querySelector('#galgame-play-suggestions');
+    if (!strip) return;
+    const values = visible ? suggestions?.slice(0, 3) ?? [] : [];
+    strip.hidden = !values.length;
     strip.replaceChildren();
-    suggestions.slice(0, 3).forEach(suggestion => {
+    values.forEach(suggestion => {
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = suggestion;
         button.title = suggestion;
-        button.addEventListener('click', () => {
-            const input = document.querySelector('#send_textarea');
-            if (!input) return;
-            input.value = suggestion;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.focus();
-        });
+        button.disabled = disabled;
+        button.addEventListener('click', () => selectSuggestion(suggestion));
         strip.append(button);
     });
+}
+
+function selectSuggestion(suggestion) {
+    if (shouldSubmitSuggestionDirectly(window.innerWidth)) {
+        submitPlayInput(suggestion);
+        return;
+    }
+    const input = document.querySelector('#galgame-play-input');
+    input.value = suggestion;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+    renderPlayDock(currentState());
+}
+
+function submitPlayForm(event) {
+    event.preventDefault();
+    submitPlayInput(document.querySelector('#galgame-play-input')?.value);
+}
+
+async function submitPlayInput(rawText) {
+    const text = normalizePlayInput(rawText);
+    const nativeInput = getSillyTavernElement('#send_textarea');
+    if (!text || playGenerating || !hasStory() || !isModelConnected() || !(nativeInput instanceof HTMLElement)) return false;
+
+    playGenerating = true;
+    normalizeDirectorCardFields();
+    document.querySelectorAll('#send_textarea').forEach(input => {
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    document.querySelector('#galgame-play-input').value = '';
+    renderPlayDock(currentState());
+    try {
+        await sendTextareaMessage();
+        return true;
+    } catch (errorObject) {
+        console.error('[GALGAME] 玩家行动发送失败', errorObject);
+        markModelUnavailable(errorObject);
+        return false;
+    }
+}
+
+function openDirectorSheet() {
+    if (!hasStory() || playGenerating) return;
+    document.querySelector('#galgame-director-error').hidden = true;
+    openDialog('galgame-director-dialog');
+}
+
+function submitDirectorForm(event) {
+    event.preventDefault();
+    applyDirectorFromDock(document.querySelector('#galgame-director-input').value);
+}
+
+function applyDirectorFromDock(rawCommand) {
+    const command = normalizePlayInput(rawCommand);
+    const error = document.querySelector('#galgame-director-error');
+    try {
+        if (!hasStory()) throw new Error('当前聊天没有运行中的故事');
+        const next = applyDirectorCommand(currentState(), command);
+        saveState(next);
+        document.querySelector('#galgame-director-input').value = '';
+        error.hidden = true;
+        closeDialog('galgame-director-dialog');
+        if (window.toastr) toastr.success(command, '导演要求已更新');
+    } catch (errorObject) {
+        error.textContent = errorObject.message;
+        error.hidden = false;
+    }
+}
+
+async function reconnectLocalModel() {
+    if (playReconnectBusy) return;
+    playReconnectBusy = true;
+    renderPlayDock(currentState());
+    try {
+        await getStatusKobold();
+        if (!isModelConnected()) return;
+        const state = currentState();
+        state.paused = false;
+        state.status = 'active';
+        saveState(state);
+        if (window.toastr) toastr.success('本地模型已重新连接');
+    } catch (errorObject) {
+        console.debug('[GALGAME] reconnect error', errorObject);
+    } finally {
+        playReconnectBusy = false;
+        renderPlayDock(currentState());
+    }
+}
+
+function onGenerationStarted(_type, _options, dryRun) {
+    if (dryRun || !hasStory()) return;
+    playGenerating = true;
+    renderPlayDock(currentState());
+}
+
+function onGenerationFinished() {
+    if (!hasStory()) return;
+    playGenerating = false;
+    refreshUi(currentState());
+    scrollChatToBottom();
+}
+
+function onOnlineStatusChanged() {
+    if (!hasStory()) return;
+    if (!isModelConnected()) playGenerating = false;
+    renderPlayDock(currentState());
+}
+
+function scrollChatToBottom(smooth = true) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        const chat = getSillyTavernElement('#chat');
+        if (!chat) return;
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        chat.scrollTo({ top: chat.scrollHeight, behavior: smooth && !reducedMotion ? 'smooth' : 'auto' });
+    }));
 }
 
 function buildDebugSnapshot(prompt, state, chat) {
@@ -652,13 +923,19 @@ function applySamplingPreset(name) {
 function configureQwenTemplates() {
     selectInstructPreset('ChatML', { quiet: true });
     selectContextPreset('ChatML', { quiet: true });
+    power_user.tokenizer = tokenizers.NONE;
+    const tokenizerSelect = getSillyTavernElement('#tokenizer');
+    if (tokenizerSelect) tokenizerSelect.value = String(tokenizers.NONE);
+    getContext().saveSettingsDebounced();
 }
 
 async function autoConnectLocalRuntime() {
     const params = new URLSearchParams(window.location.search);
     if (params.get('galgame') !== '1') return;
-    const mainApi = document.querySelector('#main_api');
-    const apiUrl = document.querySelector('#api_url_text');
+    if (autoConnectStarted) return;
+    autoConnectStarted = true;
+    const mainApi = getSillyTavernElement('#main_api');
+    const apiUrl = getSillyTavernElement('#api_url_text');
     if (mainApi && mainApi.value !== 'kobold') {
         mainApi.value = 'kobold';
         mainApi.dispatchEvent(new Event('change', { bubbles: true }));
@@ -672,7 +949,7 @@ async function autoConnectLocalRuntime() {
     applySamplingPreset('balanced');
     await getStatusKobold();
     configureQwenTemplates();
-    openDialog('galgame-dialog');
+    if (!hasStory()) openDialog('galgame-dialog');
 }
 
 async function init() {
@@ -682,11 +959,19 @@ async function init() {
         registerDirectorCommand();
         eventSource.on(event_types.GENERATE_BEFORE_COMBINE_PROMPTS, injectDirectorContext);
         eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, onAssistantMessage);
-        eventSource.on(event_types.CHAT_CHANGED, () => refreshUi(currentState()));
+        eventSource.on(event_types.GENERATION_STARTED, onGenerationStarted);
+        eventSource.on(event_types.GENERATION_ENDED, onGenerationFinished);
+        eventSource.on(event_types.GENERATION_STOPPED, onGenerationFinished);
+        eventSource.on(event_types.ONLINE_STATUS_CHANGED, onOnlineStatusChanged);
+        eventSource.on(event_types.CHAT_CHANGED, () => {
+            playGenerating = false;
+            refreshUi(currentState());
+        });
         eventSource.on(event_types.MESSAGE_DELETED, injectDirectorContext);
         eventSource.on(event_types.MESSAGE_EDITED, injectDirectorContext);
+        eventSource.once(event_types.APP_READY, autoConnectLocalRuntime);
+        window.setTimeout(autoConnectLocalRuntime, 500);
         injectDirectorContext();
-        await autoConnectLocalRuntime();
         console.info('[GALGAME] V2.1 extension loaded');
     } catch (errorObject) {
         console.error('[GALGAME] 扩展启动失败', errorObject);
