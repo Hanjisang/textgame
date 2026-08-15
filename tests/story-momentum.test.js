@@ -31,6 +31,16 @@ test('runtime can explicitly clear present characters and open threads', () => {
     assert.deepEqual(merged.openThreads, []);
 });
 
+test('legacy runtime updates do not fabricate stagnation counters', () => {
+    const merged = mergeRuntime(
+        { scene: { goal: '旧场景', phase: 'development', turnCount: 4, stagnantTurns: 1, lastProgress: '已有推进' } },
+        { time: '夜里', newEvents: ['旧格式事件'] },
+    );
+    assert.equal(merged.scene.turnCount, 4);
+    assert.equal(merged.scene.stagnantTurns, 1);
+    assert.equal(merged.scene.lastProgress, '已有推进');
+});
+
 test('stagnation increments and resets when the situation truly advances', () => {
     let runtime = normalizeRuntime({});
 
