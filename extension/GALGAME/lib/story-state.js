@@ -220,12 +220,24 @@ export function mergeRuntime(current, update) {
     const rawScene = raw.scene && typeof raw.scene === 'object' ? raw.scene : {};
     const progress = normalizeProgressSignal(raw.progress);
     const sceneChanged = rawScene.changed === true;
+    const hasMomentumSignal = Boolean(
+        (raw.scene && typeof raw.scene === 'object')
+        || (raw.progress && typeof raw.progress === 'object'),
+    );
 
     const sceneGoalCandidate = nullableString(rawScene.goal);
     const scenePhaseCandidate = SCENE_PHASES.has(rawScene.phase) ? rawScene.phase : null;
     const sceneProgressCandidate = nullableString(rawScene.progress) ?? progress.note;
-    const turnCount = sceneChanged ? 1 : previous.scene.turnCount + 1;
-    const stagnantTurns = sceneChanged || progress.advanced ? 0 : previous.scene.stagnantTurns + 1;
+    const turnCount = !hasMomentumSignal
+        ? previous.scene.turnCount
+        : sceneChanged
+            ? 1
+            : previous.scene.turnCount + 1;
+    const stagnantTurns = !hasMomentumSignal
+        ? previous.scene.stagnantTurns
+        : sceneChanged || progress.advanced
+            ? 0
+            : previous.scene.stagnantTurns + 1;
 
     let sceneGoal = previous.scene.goal;
     if (sceneGoalCandidate) sceneGoal = sceneGoalCandidate;
